@@ -142,8 +142,7 @@ flowchart TD
 
 ### Known issues in the error copy
 
-Both are code behaviour today. They are documented here as they are; the owner decides later whether
-to change them. No code change and no ticket exists.
+Both are the behaviour of the code. This page documents them as they are. No code change and no ticket exists.
 
 1. **A configuration error reads as "busy".** A cold-start failure gives an API Gateway 502 whose body has no
    `error` field. The client maps a 429, 502, 503 or 504 without `error` to `request/rate-limited`
@@ -151,80 +150,52 @@ to change them. No code change and no ticket exists.
    is busy" to a direct caller. The Backstage route shows the same text. The backend passes a JSON body and its
    status through unchanged (`router.ts` `callApi`), so the gateway's `{"message": ...}` 502 reaches the client,
    which maps it to "busy". Only a non-JSON body becomes `serving/unexpected` (code: `router.ts` `callApi`,
-   `client.ts` `isBusy`, read 2026-12-03).
+   `client.ts` `isBusy`).
 2. **A backend fault reads as a pause.** `freshness/backend-unavailable` has tone `paused`
    (`types.ts` `errorTone`), so the title is "Answering is paused". The text under it is the our-side text
    (`handler.ts` `messageForError`). The reader sees a deliberate pause above a fault message (Q4.3).
 
 ## How to read this page
 
-The page follows the 2 paths in order. First comes the document path (D1 to D7), then the question path (Q1 to
-Q10). Then come the deploy-time (P), cost (C), security (S) and operations (O) failures. Each failure has a stable
-id, such as D3.1 or Q5.2. Other pages and tickets cite these ids.
+The page follows the 2 paths in order: the document path (D1 to D7), then the question path (Q1 to Q10). Then come the
+deploy-time (P), cost (C), security (S) and operations (O) failures. Each failure has a stable id, such as D3.1 or Q5.2.
+Other pages and tickets cite these ids.
 
 Each failure is 1 short paragraph. It says what breaks, what the code does next, what users see, and what detects
-it. A line under the paragraph gives the probe and any open gap. The [reference table](#reference-each-failure-and-its-signal)
-at the end of the page lists each failure with its alarm or email. The first action for each alarm is in the
-[runbook alarm table](../RUNBOOK.md#alarms-audit).
+it. A line under the paragraph gives the probe and any open gap. The paragraph names the alarm or the sync email that
+reports the failure, and "Nothing detects it" means that no alarm and no email reports it. The first action for each
+alarm is in the [runbook alarm table](../RUNBOOK.md#alarms-audit).
 
 2 words used below:
 
 - A **probe** is a command or fixture that shows the failure on the dev deployment. `R<n>` points to a
-  [probe recipe](#probe-recipes). A probe that changes state ends with its restore step.
+  [probe recipe](../RUNBOOK.md#appendix-probe-recipes). A probe that changes state ends with its restore step.
 - A **gap** is a risk that nothing covers yet. Its type is `test missing`, `alarm missing`, `pre-deploy check missing`,
   `doc` or `design`. It also names a severity and the ticket or decision that would close it. "New ticket" means
   that no ticket owns it yet.
 
 Alarm names are the pinned ids of the [runbook alarm table](../RUNBOOK.md#alarms-audit), so a search finds the row.
-**LIVE** marks a fact seen on the dev deploy on 2026-11-18. **(inferred)** marks a conclusion from code or AWS
+**LIVE** marks a fact seen on the dev deploy. **(inferred)** marks a conclusion from code or AWS
 documentation that nobody has observed yet. `[VERIFY]` marks a fact that nobody has proved.
 
 Severity:
 
-- **High**: likely in the first months, or it withholds answers from the whole organisation, or a control fails silently.
+- **High**: happens in the first months, or withholds answers from the whole organisation, or a control fails silently.
 - **Medium**: real, but it needs an unusual trigger, or its effect is bounded.
 - **Low**: rare, cosmetic, or owner-accepted with a compensating control.
-
-The 2 paths, 1 stage per box:
-
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 220, "nodeSpacing": 20, "rankSpacing": 18}}}%%
-flowchart TD
-  D1["D1 Schedule"] --> D2["D2 Source lock"] --> D3["D3 List"] --> D4["D4 Fetch"]
-  D4 --> D5["D5 Write"] --> D6["D6 Index request and ingestion job"] --> D7["D7 FinaliseResult"]
-```
-
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 220, "nodeSpacing": 20, "rankSpacing": 18}}}%%
-flowchart TD
-  Q1["Q1 Client"] --> Q2["Q2 API Gateway"] --> Q3["Q3 API entry"] --> Q4["Q4 Freshness check"]
-  Q4 --> Q5["Q5 Cost guard"] --> Q7["Q7 Generation"]
-  Q7 --> Q8["Q8 Answer policy"] --> Q9["Q9 Audit"] --> Q10["Q10 Response"]
-```
-
-- Document path: [D1](#d1-schedule-eventbridge-scheduler-and-step-functions), [D2](#d2-source-lock),
-  [D3](#d3-list-source-inventory), [D4](#d4-fetch), [D5](#d5-write-s3-objects-metadata-files),
-  [D6](#d6-index-request-and-ingestion-job), [D7](#d7-finaliseresult-last-complete-sync).
-- Question path: [Q1](#q1-client), [Q2](#q2-api-gateway),
-  [Q3](#q3-api-entry-srcimplementationsservinglambda-handlerts), [Q4](#q4-freshness-check-srcimplementationsdynamodynamo-freshness-checkts),
-  [Q5](#q5-cost-guard-srcimplementationsdynamodynamo-cost-guardts), [Q6](#q6-exact-lookup-no-longer-applies),
-  [Q7](#q7-generation-srcimplementationsbedrockconverse-generationts),
-  [Q8](#q8-answer-policy-srcmodulesansweringanswer-policyts), [Q9](#q9-audit-srcimplementationscloudwatchcloudwatch-audit-logts),
-  [Q10](#q10-response).
-- Then: [Deploy-time](#deploy-time), [Cost](#cost), [Security](#security), [Operations](#operations).
 
 ## Document path
 
 The sync copies configured pages into the corpus and indexes them. Each source (`gitlab`, `confluence`) runs on its
 own. 1 ImportSource execution runs per schedule, then 1 IndexSource run per index request
-([ADR-0022](../adr/0022-queue-driven-ingestion-after-each-source-export.md), [D-265](../decision-log.md)). A failure in
+([ADR-0022](../adr/0022-queue-driven-ingestion-after-each-source-export.md)). A failure in
 1 source never stops the other source. The states of each machine are in
 [diagrams, section 6](diagrams.md#6-sync-machines-state-by-state). The full story is in
 [architecture](architecture.md#the-ingestion-path-end-to-end).
 
-This section describes the D-265 design. It is deployed to dev (2026-12-02), not to production.
-Its dev mock acceptance passed all 12 checks on 2026-12-02 and 2026-12-03 (D-265). Not observed live: a failed Map run and a timed-out task.
-LIVE marks a fact seen before D-265. The AWS console shows the same names as this page (D-266).
+This section describes the design that runs on dev, not on production. Its dev mock acceptance passed all 12 checks
+([D-265](../decision-log.md)). Not observed live: a failed Map run and a timed-out task. The AWS console shows the same names as
+this page.
 
 ### How 1 source run ends
 
@@ -353,7 +324,7 @@ source does not move, run after run, until the file reads again. No email goes o
 | `RecordIndexJob` failed (D6.2b) | - | `IndexFailed` | Kept for the next schedule | index failed | none |
 | 12 h or 24 h machine timeout (D1.2) | Timed out | Timed out | Kept until its fixed expiry | none | `ImportSourceTimedOutExecutionsAlarm`, `IndexSourceTimedOutExecutionsAlarm` |
 
-The sync machines have no failed-run alarm. The email is the signal (ADR-0022, `ops-alarm.ts` `executionAlarms`).
+The sync machines have no failed-run alarm. The email is the signal (`ops-alarm.ts` `executionAlarms`).
 
 ### D1. Schedule (EventBridge Scheduler and Step Functions)
 
@@ -373,7 +344,7 @@ Probe: no safe trigger on the shared account. After the next scheduled run, read
 an ingestion job that never ends. The timeout is a backstop. A machine cannot catch its own timeout, so no email goes
 out. The source lock stays until its fixed expiry: 45,000 s from the ImportSource start, or 86,400 s from the
 IndexSource start (`sync-timing.ts` `IMPORT_LOCK`, `INDEX_LOCK`). The source is not refreshed. Later runs skip it until
-recovery is safe (D2.2). A first import that runs out of time resumes from its state files (owner, 2026-11-19).
+recovery is safe (D2.2). A first import that runs out of time resumes from its state files.
 `ImportSourceTimedOutExecutionsAlarm` or `IndexSourceTimedOutExecutionsAlarm` fires (`ops-alarm.ts` `executionAlarms`).
 
 Probe: no practical trigger on dev.
@@ -436,7 +407,7 @@ handed over. The importer checks the owner, the expiry and `draining` before it 
 mismatch it raises `LockLost` and writes nothing more (`ingestion/core/scope-worker.ts`, `assertOwner`). In IndexSource, the
 acceptance raises `LockLost` (`source-lock.ts` `takeOver`). That run writes no last complete sync. The email is "RAG sync:
 import failed", and `GitLabImportErrorsAlarm` fires too. In IndexSource the email is "RAG sync: index failed" with
-`LockLost`. LIVE (before D-265): a commit as another owner raised `LockLost`.
+`LockLost`.
 
 Probe: `scope-worker.test.ts` and `accept-index-request.test.ts` cover it. R5 shows the skip of a held lock.
 
@@ -468,7 +439,7 @@ drain. The run sends 1 email with error `ListingUnavailable` and ends in `Import
 
 Users see nothing until the last complete sync is older than 48 h. Then every answer shows the stale warning. The
 other source still refreshes (D1.4). `GitLabImportStaleProjectAlarm` (or the Confluence twin) fires with the email.
-`GitLabImportErrorsAlarm` does not fire. LIVE (before D-265): 401, lock released, last complete sync kept.
+`GitLabImportErrorsAlarm` does not fire.
 
 Probe: R4. The deploy side is P6.
 
@@ -483,8 +454,7 @@ Probe: deploy with `--context gitlabProjects=meridian/handbook,meridian/does-not
 
 **D3.3. A GitLab project is renamed or moved.** Object keys hold the project path (`ingestion/core/gitlab-content.ts`
 `s3KeyFor`). GitLab redirects requests on the old path, also API requests, while no other group, user or project
-claims that path (GitLab docs: "Repository path changes", https://docs.gitlab.com/user/project/repository/#repository-path-changes,
-read 2026-12-03). The importer uses the built-in `fetch` (`ingestion/sources/http.ts`), which follows a GET
+claims that path (GitLab docs: "Repository path changes", https://docs.gitlab.com/user/project/repository/#repository-path-changes). The importer uses the built-in `fetch` (`ingestion/sources/http.ts`), which follows a GET
 redirect by default. So the importer keeps importing under the old keys `[VERIFY: needs a live rename]`. When another project
 claims the old path, the API returns that project or 404, and a 404 makes the project unreadable (D3.2) until the
 allowlist changes. Then the importer fetches the new path in full, and the old keys get removal markers (inferred). Old citations stay until the allowlist is updated. `GitLabImportStaleProjectAlarm` fires on a 404.
@@ -504,7 +474,7 @@ An importer call returns `more`, `retry` (with `retryAfterSeconds`), `complete` 
 after every batch of 25 documents (`scope-run.ts` `BATCH_SIZE`). It stops when 120 s of its 900 s are left
 (`scope-worker.ts` `TIME_MARGIN_MS`). A `retry` child waits while the others run. Retries allow 180 s of waits per call
 (`ingestion/core/retry.ts`). No call count and no deadline stop the loop. The 12 h ImportSource timeout
-is the backstop (D-265).
+is the backstop.
 
 Cleanup of removed projects or spaces deletes by prefix and returns `done` or `more`, with no cap. A very large cleanup can reach the
 25,000-event history limit. The parent then fails, sends no index request and does not release. Saved progress
@@ -518,7 +488,7 @@ the importer log. Gap (Low): nobody has measured the rate settings (`sourceImpor
 `concurrency`). Synth refuses a pair where `requestsPerMinute` is below 25 x `concurrency` x the requests per document
 (2 for GitLab, 1 for Confluence; D-267, ticket 22).
 
-**D3.6. A Confluence page moves between spaces.** The old key is no longer listed and gets a removal marker. The
+**D3.6. A Confluence page moves between spaces.** The old key is not listed any more and gets a removal marker. The
 importer fetches the new key if the new space is allowlisted. Otherwise the page leaves the index
 (`ingestion/core/confluence-scope-adapter.ts`). This is correct behaviour, and the citations
 change URL. Test: `confluence-scope-adapter.test.ts` (a moved page).
@@ -631,11 +601,6 @@ leave only 1 of them written (a torn pair). The write order inside 1 document ma
 No Knowledge Base job runs while an import holds the source lock, so a torn pair can be indexed only after a crash and before the
 next call fixes it. The next call never blocks indexing for it, and an index request is never held back for a possible torn pair.
 
-**D5.3. 2 documents declare 1 identifier.** No longer applies. The exact index and its rows are retired (D-268,
-ADR-0024). Each document keeps its identifiers in its own metadata file.
-
-**D5.4. An exact-index row without `sourceUri`.** No longer applies. There are no exact rows (D-268).
-
 ### D6. Index request and ingestion job
 
 **D6.0. The index request does not start IndexSource.** The consumer Lambda cannot start IndexSource, or the same run
@@ -652,7 +617,7 @@ The email "RAG sync: index failed" names `startRejected`. Test: `index-source-co
 
 Probe: R5 with both sources configured. LIVE (dev, ADR-0022): a busy Knowledge Base returns `ConflictException` (HTTP 409). Only 1
 job runs per Knowledge Base. The Service Quotas default `(Knowledge Bases) Concurrent ingestion jobs per knowledge
-base` is 1 and not adjustable (eu-west-1, read 2026-12-02). Accepted risk (owner, D-265): Bedrock can show an earlier
+base` is 1 and not adjustable (eu-west-1). Accepted risk (owner, D-265): Bedrock can show an earlier
 job after a takeover.
 
 **D6.2. The job fails.** The job ends `FAILED` or `STOPPED`, or `COMPLETE` with failed documents or without
@@ -665,7 +630,7 @@ removes the vectors of a key with a removal marker (`plan.test.ts`, rule 2).
 
 **D6.2a. The job outcome is unknown.** The start outcome is uncertain, the job status is unreadable, an active job
 exists, or the inspection fails. The email `error` is `uncertainStart`, `unreadableStatus`, `activeJob` or
-`inspectionFailed`. The job may still run, so FinaliseResult keeps the lock, and IndexSource sends 1 email. The record
+`inspectionFailed`. The job can still run, so FinaliseResult keeps the lock, and IndexSource sends 1 email. The record
 expires 86,400 s after the IndexSource start, and nothing renews it. The next schedule reads the recorded job with
 `GetIngestionJob`. With no recorded job, it lists the active jobs. It recovers the lock when no job is active. This
 run writes no last complete sync. The source skips until that inspection succeeds (D2.2). Test:
@@ -674,7 +639,7 @@ run writes no last complete sync. The source skips until that inspection succeed
 Probe: make the task fail in a copy of the machine (simulator test).
 
 **D6.2b. `RecordIndexJob` fails.** The native write of `indexJobId` on the source lock fails after its retries
-(`DYNAMO_LOCK_RETRY`), or the run no longer owns the lock. The machine emails and ends in `IndexFailed`. The lock is
+(`DYNAMO_LOCK_RETRY`), or the run does not own the lock any more. The machine emails and ends in `IndexFailed`. The lock is
 kept, and the job runs on. This run writes no last complete sync. The email "RAG sync: index failed" names the
 DynamoDB error. Test: `index-source-construct.test.ts`.
 
@@ -693,8 +658,8 @@ Probe: never on the shared dev account. Use a scratch stack only. Gap (test miss
 **D6.5. `ClientToken` limits on `StartIngestionJob` are unproven.** The token is the SHA-256 of the execution name, 64
 characters (`index-source-construct.ts` `StartIngestionJob`). AWS accepts 33 to 256 characters and ignores a
 request whose token matches a previous request, with no error (AWS docs: StartIngestionJob,
-https://docs.aws.amazon.com/bedrock/latest/APIReference/API_agent_StartIngestionJob.html, read 2026-12-03). Live dev,
-2026-12-03: `ListIngestionJobs` shows 1 job per IndexSource run, each with the execution name as its description. In
+https://docs.aws.amazon.com/bedrock/latest/APIReference/API_agent_StartIngestionJob.html). Live dev:
+`ListIngestionJobs` shows 1 job per IndexSource run, each with the execution name as its description. In
 `confluence-confluence-3table-1796250901` the first call got `ConflictException` (409) and the retry with the same token
 started the job. That a retry after a started job starts no second job is from the docs only (not observed).
 
@@ -757,9 +722,6 @@ gateway. Tests: `client.test.ts`.
 
 Probe: none needed.
 
-**Q1.3. Related links.** No longer applies. The API response, the client and the answer view have no `related`
-field (D-268).
-
 ### Q2. API Gateway
 
 The 4 limits in front of the Lambda:
@@ -785,12 +747,12 @@ audit record is written. Feedback shares the stage bucket. Only the API 4xx grap
 throttle; no alarm fires.
 
 Probe: R1 (100-question burst). Gap (alarm missing, Low): new ticket. The rate assumes about 6 s per answer.
-Live dev, 2026-12-03: `QueryFn` `Duration` p95 4.4 s, p99 5.3 s, over 81 invocations in 15 days (CloudWatch). That is
+Live dev: `QueryFn` `Duration` p95 4.4 s, p99 5.3 s, over 81 invocations in 15 days (CloudWatch). That is
 test traffic. [VERIFY] the p95 after real use in production.
 
 **Q2.2. All 20 Lambda slots are busy.** Reserved concurrency 20 is full (`query-api-construct.ts`
 `QUERY_RESERVED_CONCURRENCY`, `QueryFn`), so the Lambda throttles. A sudden parallel burst passes the stage burst. Dev
-tests showed this at 20 and at 10. It is less likely through Backstage, which allows 1 question in flight per user and
+tests showed this at 20 and at 10. It happens less through Backstage, which allows 1 question in flight per user and
 18 in total. Excess callers get HTTP 500 `{"message": "Internal server error"}` from API Gateway (seen live), not a
 typed error. The Backstage backend retries that 500 once, then returns 503 with `Retry-After: 5`. No audit record is
 written. `QueryApiQueryFnThrottlesAlarm` fires (`query-api-construct.ts`).
@@ -863,8 +825,8 @@ Probe: no safe trigger.
 **Q3.7. Configuration is wrong at cold start.** A required variable is missing, for example `MODEL_ARN`.
 `createProductionApp` then throws during module init (`src/implementations/serving/entry.ts`, `src/compose.ts`
 `createProductionApp`). Every request gets an API Gateway 502 with no `kind` and no audit record. The chat UI reads it
-as "Ask the docs is busy" ([known issue 1](#known-issues-in-the-error-copy)). LIVE (2026-11-26 and 2026-11-27): a
-deploy with no source gave 502 to 6 of 7 quick-check questions. That was before D-206 allowed no source.
+as "Ask the docs is busy" ([known issue 1](#known-issues-in-the-error-copy)).
+A deploy with no source is allowed (D-206).
 `QueryApiQueryFnErrorsAlarm` and `QueryApiApi5xxAlarm` fire at 5 per 5 min, and `pnpm run quick-check` fails.
 
 Probe: remove `MODEL_ARN` from the dev query Lambda, then run `pnpm run quick-check`.
@@ -920,7 +882,7 @@ flowchart TD
 `countOne`). The cap is context `dailyCap` (values: `DEPLOYER.md`, "The file, filled"). The dev cap is in
 [Where it runs](system-map.md#where-it-runs). The day is the UTC day (`DynamoCostGuard` `today`). Every user gets 429
 `cost/over-cap` until 00:00 UTC. The title is "Daily limit reached". The text is "Ask the docs has reached its daily
-question limit. It resets tomorrow." LIVE (2026-11-18, dev then at the default 10): 429 at 10.
+question limit. It resets tomorrow." LIVE (dev at the default cap of 10): 429 at 10.
 `ObservabilityCapReachedAlarm` pages OpsAlerts on 1 audit record with `errorKind = cost/over-cap` in 5 min
 (`observability-construct.ts`).
 
@@ -955,12 +917,6 @@ timeout and the audit write all run after the increment (`router.ts` `Router.ste
 detects it.
 
 Probe: R9, then read the counter item. Gap (design, Medium): ADR-0007 (refund, or count only answered requests).
-
-### Q6. Exact lookup (no longer applies)
-
-The exact lookup is retired (D-268, ADR-0024). The Router runs no identifier classifier and no lookup. Hybrid
-retrieval finds identifiers in the document text. Q6.1 (lookup fault), Q6.2 (row without `sourceUri`) and Q6.3
-(the `service-repo` pattern) no longer apply.
 
 ### Q7. Generation (`src/implementations/bedrock/converse-generation.ts`)
 
@@ -1037,7 +993,7 @@ then returns an error for the question (rerank step). It does not skip Rerank si
 
 Probe: no safe trigger.
 
-**Q7.10. Generation runs the input-output guardrail (resolved).** `ConverseGeneration` sends the guardrail in the
+**Q7.10. Generation runs the input-output guardrail.** `ConverseGeneration` sends the guardrail in the
 Converse call (`guardrailConfig`, trace on). Only the question is guard content, not the passages. An input block is
 the same refusal as Q7.6. A masked answer goes on to grounding. Detection is as in Q7.6. Tests:
 `converse-generation.test.ts`.
@@ -1051,8 +1007,7 @@ shows `hybridFallback: true`, and no alarm fires.
 
 Probe: read the index with the S3 Vectors `GetIndex` call while the field builds. Gap (test missing, Low): [VERIFY]
 the exact S3 Vectors error message. The `QueryVectors` API reference lists no error for this case (only generic
-`ValidationException` and others; https://docs.aws.amazon.com/AmazonS3/latest/API/API_S3VectorBuckets_QueryVectors.html,
-read 2026-12-03), so it needs a live query while a field builds. `TEXT_FIELD_NOT_READY` matches it narrowly until a live check.
+`ValidationException` and others; https://docs.aws.amazon.com/AmazonS3/latest/API/API_S3VectorBuckets_QueryVectors.html), so it needs a live query while a field builds. `TEXT_FIELD_NOT_READY` matches it narrowly until a live check.
 
 **Q7.16. The embedding or `QueryVectors` fails.** The question embedding (`InvokeModel` on `EMBEDDING_MODEL_ARN`) or
 `QueryVectors` fails for another reason. The error goes through `toRetrievalError`. A missing index
@@ -1060,9 +1015,8 @@ read 2026-12-03), so it needs a live query while a field builds. `TEXT_FIELD_NOT
 `retrieval/backend-unavailable` or `retrieval/permanent`. `QueryApiApi5xxAlarm` fires.
 `ObservabilityPermanentRetrievalErrorsAlarm` fires on a permanent error. Tests: `hybrid-retrieval.test.ts`.
 
-Probe: no safe trigger. Rollback: redeploy the previous commit. Gap (code, Medium): dev showed this on 2026-11-26, and
-a fix landed the same day. The `s3vectors:QueryVectors` grant sat inside the `rerankerModelArn` check. So every hybrid
-question got 502 `retrieval/permanent` (AccessDenied). `hybrid-retrieval-wiring.test.ts` now pins the grant on the
+Probe: no safe trigger. Rollback: redeploy the previous commit. Gap (code, Medium): if the `s3vectors:QueryVectors` grant depends on the `rerankerModelArn` check, every hybrid
+question gets 502 `retrieval/permanent` (AccessDenied). `hybrid-retrieval-wiring.test.ts` pins the grant on the
 default path. See [Where it runs](system-map.md#where-it-runs).
 
 **Q7.17. The conversation store or the follow-up rewrite fails.** The `ConversationTable` read or write fails, or the
@@ -1114,14 +1068,14 @@ Probe: no safe trigger.
 **Q8.3. An answer over 5,000 characters.** Only the first 5,000 characters reach the grounding check
 (`guardrails-grounding.ts` `GUARD_CONTENT_MAX_CHARS`, `clamp`). `GuardrailsGrounding` returns `grounded: false` when it
 cut the answer. So the Answer policy refuses, and the audit record keeps the `grounding:input-truncated` step. A long
-answer is refused (title "Couldn't find an answer") instead of shipping an unchecked tail. `ObservabilityRefusalRateAlarm`
+answer is refused (title "Couldn't find an answer") instead of answering with an unchecked tail. `ObservabilityRefusalRateAlarm`
 can fire. Tests: `guardrails-grounding.test.ts`.
 
 Probe: ask for a long procedure with `generationMaxTokens` unset. Gap: `generationMaxTokens` is the lever that keeps
 answers short.
 
 **Q8.4. A question over 1,000 characters.** The grounding check reads only its first 1,000 characters
-(`guardrails-grounding.ts` `QUERY_MAX_CHARS`). A question whose intent is in the tail may be refused. The refusal
+(`guardrails-grounding.ts` `QUERY_MAX_CHARS`). A question whose intent is in the tail can be refused. The refusal
 carries the step `grounding:input-truncated`.
 
 Probe: R9 with a 3,000-character question. Gap: accepted.
@@ -1129,7 +1083,7 @@ Probe: R9 with a 3,000-character question. Gap: accepted.
 **Q8.5. The Non-answer check fails.** The answer continues unchecked (`answer-policy.ts` `AnswerPolicy.finalise`). An
 unclear verdict reads as answered (`src/implementations/bedrock/bedrock-non-answer-check.ts`, `NO_ANSWER` verdict).
 The answer carries a `non-answer-check/backend-unavailable` step. The audit record keeps `steps` on answers too. So a
-grounded non-answer can ship. Only the step in the audit record shows it, and no alarm fires. Tests:
+grounded non-answer can reach the user. Only the step in the audit record shows it, and no alarm fires. Tests:
 `answer-policy.test.ts`, `handler.test.ts`.
 
 Probe: no safe trigger. Gap: Rule 5.
@@ -1188,13 +1142,13 @@ Step 11). Nothing detects the wait.
 Probe: `./scripts/deploy-dev.sh --deploy` from a non-interactive shell. Gap (test missing): live proof in a new
 account, ticket 00f.
 
-**P2. A Legacy model passes the availability check.** LIVE: attempt 2. The pre-deploy checks now send a 1-token probe
+**P2. A Legacy model passes the availability check.** LIVE: attempt 2. The pre-deploy checks send a 1-token probe
 and fail on a refusal (`deploy-dev.sh` `pre_deploy_checks`, model checks). So the deploy stops before it starts.
 
 Probe: `MODEL_PROFILE_ID=<legacy profile> ./scripts/deploy-dev.sh --checks`. Gap: the run-time case is Q7.1.
 
 **P3. The account already holds its 1 AWS-services Cost Anomaly monitor.** LIVE: the retrieval stack rolled back.
-The pre-deploy checks now fail and name the fix (`deploy-dev.sh` `pre_deploy_checks`, `get-anomaly-monitors` check).
+The pre-deploy checks fail and name the fix (`deploy-dev.sh` `pre_deploy_checks`, `get-anomaly-monitors` check).
 `anomalyMonitorArn` subscribes to the existing monitor (`infra/constructs/cost-control-construct.ts`
 `AnomalySubscription`). If `ce:GetAnomalyMonitors` is denied, the check is only a WARN.
 
@@ -1203,8 +1157,8 @@ Probe: `./scripts/deploy-dev.sh --checks` without `anomalyMonitorArn`. Gap (Low)
 **P4. Reserved concurrency 20 can exceed a new account's unreserved concurrency floor.** The value is
 `QUERY_RESERVED_CONCURRENCY` (`query-api-construct.ts`). The default account quota is 1,000, and Lambda always keeps 100
 unreserved: a function can reserve at most the unreserved value minus 100 (AWS docs: "Understanding Lambda Event Function
-scaling", https://docs.aws.amazon.com/lambda/latest/dg/lambda-concurrency.html, read 2026-12-03). An account can hold
-less than the default: dev holds 400 (live dev, 2026-12-03, `GetAccountSettings`). That "new accounts start at 10" is
+scaling", https://docs.aws.amazon.com/lambda/latest/dg/lambda-concurrency.html). An account can hold
+less than the default: dev holds 400 (live dev, `GetAccountSettings`). That "new accounts start at 10" is
 not in the AWS docs read. [VERIFY: run R14 in the production account.] An account with too little unreserved
 concurrency fails to create the retrieval stack (inferred). The pre-deploy checks do not check it.
 
@@ -1237,11 +1191,11 @@ unproven, and nothing detects it.
 
 Probe: none on dev. Gap (design, High): for go-live, ticket 34.
 
-**P9. Closed: CI piped `get.pnpm.io/install.sh` to `sh`.** Now `.pnpm-setup` (`.gitlab-ci.yml`) runs
+**P9. The CI pnpm setup runs no downloaded script.** `.pnpm-setup` (`.gitlab-ci.yml`) runs
 `corepack enable`. `packageManager` pins pnpm with its sha512 hash, so Corepack refuses a changed tarball. No
 downloaded script runs in a shell. `tests/toolchain-pnpm.test.ts` requires the hash and forbids `curl \| sh` in CI.
 
-Probe: none. Gap: closed.
+Probe: none. Gap: none.
 
 **P10. A non-EU model ARN.** Synth throws (`infra/config.ts` `assertEuModelArn`), so the deploy cannot start. Tests:
 `tests/architecture/region.architecture.test.ts`, `model-region-check.test.ts`.
@@ -1253,7 +1207,7 @@ deploy replaces any existing configuration (`infra/constructs/invocation-logging
 workload's logging setting in the account is overwritten. Nothing detects it.
 
 Probe: read `aws bedrock get-model-invocation-logging-configuration` before and after a deploy with the flag. Gap
-(design, Low): off in dev since 2026-11-25.
+(design, Low): off in dev.
 
 ## Cost
 
@@ -1386,7 +1340,7 @@ Probe: R3 with a wrong `TopicArn`: the Budget watcher declines.
 
 **S10. In mode `none`, a session id is a bearer key.** The API returns the raw session id (a random UUID). It
 continues any id it gets. The identity header `x-rag-user` can be forged, so there is no binding
-(`src/modules/serving/session-binding.ts` header, ADR-0019 amendment 2026-11-19). Whoever learns a session id can
+(`src/modules/serving/session-binding.ts` header, ADR-0019). Whoever learns a session id can
 continue that conversation and read its answers. Those answers come from the same corpus that mode `none` already
 exposes (S1). Nothing detects it.
 
@@ -1399,7 +1353,7 @@ prompts (question and retrieved passages) and answers **before** the guardrail m
 workloads' Bedrock calls in the account ([data-flow inventory](data-flow-inventory.md)). Personal data in questions
 and answers is kept 1 month. Readers with `logs:Unmask` see it unmasked. Nothing detects it.
 
-Probe: deploy dev with the flag and read 1 record. Gap (design, Medium): off in dev since 2026-11-25. The owner names
+Probe: deploy dev with the flag and read 1 record. Gap (design, Medium): off in dev. The owner names
 who may hold `logs:Unmask` (data-flow inventory).
 
 ## Operations
@@ -1410,7 +1364,7 @@ These failures hide other failures, or leave a control on after its cause is gon
 Every alarm, every email state and every budget alert then goes to nobody. The email states are ImportSource's
 `NotifyFailure` and IndexSource's `Notify`. An incomplete import sends no email. So every other detection on this page
 is silent. `./scripts/deploy-dev.sh --checks` WARNs on a redeploy while the subscription is `PendingConfirmation`. It
-gives the fix "click the AWS Notifications email". Nothing checks it between deploys. LIVE: confirmed on 2026-11-18
+gives the fix "click the AWS Notifications email". Nothing checks it between deploys. LIVE: the dev subscription is confirmed
 (owner).
 
 Probe: R12 (SNS subscription check). Gap (alarm missing, Low): a new account repeats the risk until its owner confirms.
@@ -1440,8 +1394,8 @@ Probe: R3, R8. Gap (Low).
 **O6. The index mode.** AWS CLI 2.36.43 hides the `indexMode` field. The raw `GetIndex` and `GetVectorBucket` bodies
 show that this account's index is `indexMode: ENHANCED`. Its bucket's `defaultIndexMode` is `ENHANCED`. CloudFormation
 has no index-mode property, so code cannot pin it. A bucket that defaults to `CLASSIC` needs the `UpdateIndexMode` API.
-That API can set `CLASSIC` only in a bucket created before 2026-09-30. The dev bucket, created 2026-11-30, defaults
-to `ENHANCED` (read 2026-12-02).
+That API can set `CLASSIC` only in a bucket created before `2026-09-30`. The dev bucket defaults
+to `ENHANCED`.
 Users see no effect in this account. Nothing detects it.
 
 Probe: `aws s3vectors get-index` with `--debug` (or the SDK) in a new account, to read the raw body. Gap (Low): the
@@ -1455,8 +1409,7 @@ refused") until every warm environment recycles and Backstage holds the new valu
 
 Probe: rotate in dev, then ask through Backstage. Gap (design, Low): plan a rotation as a short outage. AWS gives no exact maximum warm
 life. Lambda terminates execution environments every few hours, also for functions invoked continuously (AWS docs:
-"Understanding the Lambda execution environment lifecycle", https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtime-environment.html,
-read 2026-12-03).
+"Understanding the Lambda execution environment lifecycle", https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtime-environment.html).
 
 **O8. The feedback email Pipe fails.** The Pipe `FeedbackNotify` cannot publish to `OpsAlerts`: the role or the topic policy
 blocks it, or the template makes invalid JSON (`infra/constructs/feedback-notify-construct.ts`, D-270). The Pipe retries
@@ -1465,19 +1418,17 @@ owner misses 1 thumbs-down email. Users see nothing, and the report stays in `Fe
 fires on 1 message in 5 min. A possible duplicate or missed email is an accepted risk.
 
 Probe: give a thumbs-down in dev, then read the Pipe error log and the queue. Gap (Low): first action in the
-[runbook alarm table](../RUNBOOK.md#alarms-audit), `FeedbackNotifyDlqAlarm` row. LIVE (dev, 2026-12-03, D-270): 6 thumbs-down writes gave 6 emails, 0 failures and an
+[runbook alarm table](../RUNBOOK.md#alarms-audit), `FeedbackNotifyDlqAlarm` row. LIVE (dev, D-270): 6 thumbs-down writes gave 6 emails, 0 failures and an
 empty DLQ.
 
-Row numbers stay stable so links hold. Q7.11 (denied topics), O4, Q1.3, D5.3, D5.4 and Q6.1 to Q6.3 no longer apply.
+## Top 10 real-world failures
 
-## Top 10 most likely real-world failures
-
-The order is an inference from today's live facts, the daily cap (Q5.1), and the public URL.
+The order is an inference from live facts, the daily cap (Q5.1), and the public URL.
 
 | Rank | Failure | What users see | Alarm | Probe | Rows |
 |---|---|---|---|---|---|
 | 1 | **The daily allowance runs out.** Any caller, or failed retries, use up the org-wide daily cap. Mitigated by secret-header mode, when enabled: anonymous callers then get 403 before the cost guard. | 429 `cost/over-cap`, "Daily limit reached", until 00:00 UTC | `ObservabilityCapReachedAlarm` | R2 or R1 | Q5.1, Q5.5, S2 |
-| 2 | **Alerts reach nobody.** If the ops email subscription is pending, every alarm on this page is silent. The dev subscription was confirmed on 2026-11-18; a new account starts pending. | Nothing until users report | none | R12 | O1 |
+| 2 | **Alerts reach nobody.** If the ops email subscription is pending, every alarm on this page is silent. The dev subscription is confirmed; a new account starts pending. | Nothing until users report | none | R12 | O1 |
 | 3 | **The GitLab token is wrong, expired or has the wrong scope.** The GitLab import fails and ends in `ImportFailed` with 1 email; Confluence still refreshes. | GitLab answers go stale after 48 h | `GitLabImportStaleProjectAlarm` and the email | R4 | D3.1, P6 |
 | 4 | **The model goes Legacy or loses access.** | 502 `retrieval/permanent`, "Something went wrong", on every question | `ObservabilityPermanentRetrievalErrorsAlarm` on the first one | `./scripts/deploy-dev.sh --checks`, and R13 after 1 failed question | Q7.1, O3 |
 | 5 | **One oversized metadata file.** A long front-matter title holds the document back, so it is not indexed. | `index.partial: true` | `GitLabImportHeldBackAlarm` | R11 | D5.1 |
@@ -1486,345 +1437,3 @@ The order is an inference from today's live facts, the daily cap (Q5.1), and the
 | 8 | **The cost tag is not active.** The monthly budget never trips. | Nothing | Pre-deploy check 8 | `aws ce list-cost-allocation-tags --tag-keys project --region us-east-1` | C1 |
 | 9 | **A deploy to a new account fails.** The approval prompt with no TTY, or the concurrency floor. | Nothing (deploy-time) | none | R14 and a non-interactive `--deploy` | P1, P4 |
 | 10 | **The grounding threshold is wrong for the corpus.** Wrong refusals, and the refusal alarm rarely has enough traffic to fire. | 200 refusals, "Couldn't find an answer" | `ObservabilityRefusalRateAlarm` | The Evaluation set through `/query` | Q8.6, O3 |
-
-## Probe recipes
-
-Run these against the **dev** account only. Every answered question costs model tokens and 1 of
-the daily allowance.
-
-**R0. Setup.** Run once per shell.
-
-```bash
-export AWS_REGION=eu-west-1
-res() { aws cloudformation describe-stack-resources --stack-name "$1" \
-  --query "StackResources[?ResourceType=='$2' && starts_with(LogicalResourceId,'$3')].PhysicalResourceId | [0]" --output text; }
-API="$(aws cloudformation describe-stacks --stack-name RagRetrievalStack \
-  --query "Stacks[0].Outputs[?starts_with(OutputKey,'QueryApiEndpoint')].OutputValue | [0]" --output text)"
-STATE="$(res RagIngestionStack AWS::DynamoDB::Table FreshnessTable)"   # SystemStateTable; the CDK id stays FreshnessTable
-GITLAB_FN="$(res RagIngestionStack AWS::Lambda::Function GitLabImportFn)"
-GITLAB_SECRET="$(res RagIngestionStack AWS::SecretsManager::Secret GitlabToken)"
-SYNC_SM="$(res RagIngestionStack AWS::StepFunctions::StateMachine ImportSourceMachine)"   # input {"source":"gitlab"}; its index request starts IndexSource
-OPS_TOPIC="$(res RagIngestionStack AWS::SNS::Topic OpsAlerts)"
-WATCHER_FN="$(res RagRetrievalStack AWS::Lambda::Function CostControlBudgetWatcher)"
-BUDGET_TOPIC="$(res RagRetrievalStack AWS::SNS::Topic CostControlBudgetAlarmTopic)"
-ACCOUNT="$(aws sts get-caller-identity --query Account --output text)"
-TODAY="$(date -u +%F)"
-# One question: $1 is the JSON body, the rest goes to curl.
-q() { local body="$1"; shift; curl -sS -w ' HTTP %{http_code}\n' -X POST "${API}query" \
-  -H 'content-type: application/json' -d "$body" "$@"; }
-audit() { aws logs tail /rag/audit-retrieval --since 10m --format short; }
-```
-
-**R1. 100-question burst.** Shows the stage throttle, reserved concurrency and the cap.
-
-```bash
-seq 100 | xargs -P 20 -I{} curl -s -o /dev/null -w '%{http_code}\n' -X POST "${API}query" \
-  -H 'content-type: application/json' \
-  -d '{"text":"How do I request annual leave?"}' | sort | uniq -c
-```
-
-Expected: `200` until the day's count reaches the deployed `dailyCap` (Q5.1), then `429` (`cost/over-cap`). Any `5xx` is Q2.2 or Q7.2.
-
-**R2. DynamoDB conditional failure on a seeded counter.**
-
-Use an isolated dev account. Stop all other query traffic for the full probe and restore. Confirm the
-account and the deployed `dailyCap` before proceeding. Do not run this probe across 00:00 UTC. A concurrent
-request or a UTC date change makes the saved counter unsafe to restore. If any command fails, stop and
-restore the saved item before allowing query traffic again.
-
-1. Read the existing item into a private temporary file. Check that the command succeeds before continuing.
-
-```bash
-umask 077
-R2_BACKUP=$(mktemp "${TMPDIR:-/tmp}/rag-counter.XXXXXXXX")
-aws dynamodb get-item --table-name "$STATE" --consistent-read \
-  --key "{\"pk\":{\"S\":\"count#$TODAY\"}}" --query Item --output json > "$R2_BACKUP"
-cat "$R2_BACKUP"  # An absent item is null. Keep this file until the restore is verified.
-```
-
-2. Set `DEV_DAILY_CAP` to the deployed dev cap. Seed the counter at that value, then ask 1 question.
-   Check that `TODAY` is still the current UTC date. The response must be 429 with `cost/over-cap`.
-
-```bash
-aws dynamodb put-item --table-name "$STATE" \
-  --item "{\"pk\":{\"S\":\"count#$TODAY\"},\"count\":{\"N\":\"$DEV_DAILY_CAP\"}}"
-q '{"text":"How do I request annual leave?"}'
-```
-
-3. Restore the original item from the file. If the file contains `null`, delete the seeded item instead.
-   Read the counter again and compare it with the saved file. Only then remove the file and resume traffic.
-
-```bash
-if [ "$(cat "$R2_BACKUP")" = "null" ]; then
-  aws dynamodb delete-item --table-name "$STATE" --key "{\"pk\":{\"S\":\"count#$TODAY\"}}"
-else
-  aws dynamodb put-item --table-name "$STATE" --item "file://$R2_BACKUP"
-fi
-aws dynamodb get-item --table-name "$STATE" --consistent-read \
-  --key "{\"pk\":{\"S\":\"count#$TODAY\"}}" --query Item --output json
-```
-
-**R3. A Budgets notification.** Direct invoke of the Budget watcher with a synthetic SNS record.
-
-```bash
-printf '{"Records":[{"EventSource":"aws:sns","Sns":{"TopicArn":"%s","Message":"AWS Budget Notification November 18, 2026\\nAWS Account %s\\nYou have exceeded the budgeted amount for budget: probe."}}]}' \
-  "$BUDGET_TOPIC" "$ACCOUNT" > budget-event.json
-aws lambda invoke --function-name "$WATCHER_FN" --cli-binary-format raw-in-base64-out \
-  --payload file://budget-event.json watcher-out.json
-q '{"text":"How do I request annual leave?"}'      # 429, kind cost/spend-stop; SpendStopSetAlarm
-aws dynamodb delete-item --table-name "$STATE" --key '{"pk":{"S":"spend-stop"}}'   # restore (RUNBOOK)
-```
-
-For C3, replace `AWS Budget Notification` with other text: the Budget watcher declines and logs
-`budget-notification-not-engaged`. For S9, replace the topic ARN: the Budget watcher declines.
-
-**R4. A bad token.** Write the bad value to a file; never put it on the command line.
-
-```bash
-umask 077; printf '{"token":"glpat-invalid-probe"}' > bad-token.json
-aws secretsmanager put-secret-value --secret-id "$GITLAB_SECRET" --secret-string file://bad-token.json
-rm -P bad-token.json
-aws stepfunctions start-execution --state-machine-arn "$SYNC_SM" --name "probe-badtoken-$(date +%s)" \
-  --input '{"source":"gitlab"}'
-```
-
-Expected: every child returns `failed` with `ListingUnavailable`, because no project can be listed. No importer
-Lambda fails. ImportSource releases the source lock at once, with no drain, sends 1 email ("RAG sync: import failed",
-error `ListingUnavailable`) and ends in `ImportFailed`. `GitLabImportStaleProjectAlarm` fires; `GitLabImportErrorsAlarm`
-does not. Confluence runs in its own execution and is not affected. `lock#gitlab` is absent afterwards.
-Restore: put the real token with the `read -rs` procedure in `docs/13_connecting_data_sources.md`.
-
-**R5. Concurrent runs.**
-
-```bash
-aws stepfunctions start-execution --state-machine-arn "$SYNC_SM" --name "probe-a-$(date +%s)" --input '{"source":"gitlab"}'
-sleep 10
-aws stepfunctions start-execution --state-machine-arn "$SYNC_SM" --name "probe-b-$(date +%s)" --input '{"source":"gitlab"}'
-```
-
-Expected: run B ends at `Skipped`, because run A still runs and owns `lock#gitlab`, and sends no email.
-
-**R6. An expired source lock.** The record needs the name and the ARN of an ImportSource execution that has
-ended, for example an earlier R5 run. A record without `executionArn` makes `AcquireImport` fail (`source-lock.ts`
-`safeToRecover` reads it), so the run ends in `ImportFailed`, not in a recovery.
-
-```bash
-OLD_NAME=<name of an ended ImportSource execution>
-OLD_ARN=<its execution ARN>
-aws dynamodb put-item --table-name "$STATE" --condition-expression 'attribute_not_exists(pk)' --item \
-  "{\"pk\":{\"S\":\"lock#gitlab\"},\"lockOwner\":{\"S\":\"import#$OLD_NAME\"},\"executionArn\":{\"S\":\"$OLD_ARN\"},\"lockExpiresAt\":{\"S\":\"2026-01-01T00:00:00Z\"},\"acquiredAt\":{\"S\":\"2025-12-31T11:30:00Z\"}}"
-aws stepfunctions start-execution --state-machine-arn "$SYNC_SM" --name "probe-expired-$(date +%s)" --input '{"source":"gitlab"}'
-```
-
-Expected [VERIFY, not run on the D-265 design]: the owner execution ended and the expiry plus 960 s has passed, so
-`AcquireImport` takes the record over with 1 conditional write. Repeat with `lockExpiresAt` 1 hour in the future:
-the run ends in `Skipped`. Restore: delete `lock#gitlab` only while `lockOwner` is still `import#$OLD_NAME`
-(`--condition-expression 'lockOwner = :o'`).
-
-**R7. A last complete sync older than 48 h.**
-
-```bash
-aws dynamodb get-item --table-name "$STATE" --key '{"pk":{"S":"source#gitlab"}}' > last-sync-backup.json
-aws dynamodb put-item --table-name "$STATE" --item \
-  '{"pk":{"S":"source#gitlab"},"snapshotCapturedAt":{"S":"2026-11-15T03:00:00Z"},"indexedAt":{"S":"2026-11-15T03:30:00Z"},"jobId":{"S":"probe"},"partial":{"BOOL":false}}'
-q '{"text":"How do I request annual leave?"}'      # 200, index.stale true
-```
-
-Restore: put the item from `last-sync-backup.json` back, or let the next good sync overwrite it.
-
-**R8. A Content pause.**
-
-```bash
-pnpm run content-pause pause --table "$STATE" --by probe --reason "failure-mode probe"
-q '{"text":"How do I request annual leave?"}'      # 503, kind content/paused
-```
-
-Restore: `pnpm run content-pause resume` with the 3 verification flags and a reference
-(`scripts/content-pause.ts` usage text).
-
-**R9. API entry probes.**
-
-```bash
-q '{"text":"hi"}' -H 'Origin: https://evil.example'             # 403 request/disallowed-origin
-curl -sS -X POST "${API}query" -H 'content-type: text/plain' -d 'hi'   # 415
-q '{bad'                                                           # 400 invalid JSON body
-q "{\"text\":\"$(head -c 5000 /dev/zero | tr '\0' a)\"}"           # 400 text exceeds 4000 characters
-curl -sS -X POST "${API}query" -H 'content-type: application/json' -d '{"text":" "}'    # 400 missing required field: text
-q '{"text":"How do I request annual leave?"}'         # repeated request: run twice
-q '{"text":"How do I request annual leave?"}'         # 2 audit records, 2 allowances
-audit
-```
-
-**R10. An unversioned exact row.** No longer applies: there is no exact table (D-268).
-
-**R11. GitLab content fixtures.** These need a real allowlisted test project and a valid token,
-which dev did not have on 2026-11-18. Commit each file, then run R5.
-
-```bash
-head -c 1100000 /dev/urandom | base64 > big.md                       # a large file: written, no size cap (D4.1)
-printf '# Caf\xe9\n\nLatin-1 body.\n' > latin1.md                     # not UTF-8: held back (D4.2)
-{ printf -- '---\ntitle: '; head -c 1100 /dev/zero | tr '\0' t; printf '\n---\n# Long title\n'; } > long-title.md   # metadata file over 1 KB (D5.1)
-```
-
-**R12. SNS subscription check.**
-
-```bash
-aws sns list-subscriptions-by-topic --topic-arn "$OPS_TOPIC" \
-  --query 'Subscriptions[].[Protocol,SubscriptionArn]' --output text
-```
-
-`PendingConfirmation` in place of an ARN means no alarm reaches anyone (O1).
-
-**R13. Alarm state.**
-
-```bash
-aws cloudwatch describe-alarms --state-value ALARM --query 'MetricAlarms[].AlarmName' --output text
-```
-
-**R14. Account concurrency.**
-
-```bash
-aws lambda get-account-settings --query 'AccountLimit.[ConcurrentExecutions,UnreservedConcurrentExecutions]'
-```
-
-The query Lambda reserves 20. Lambda refuses a reservation that leaves under 100 unreserved
-([AWS docs](https://docs.aws.amazon.com/lambda/latest/dg/configuration-concurrency.html), read 2026-12-03). Live dev,
-2026-12-03: `ConcurrentExecutions` 400, `UnreservedConcurrentExecutions` 378. [VERIFY: run this in the production
-account.]
-
-## Reference: each failure and its signal
-
-1 row per failure id, in page order. The signal is the alarm or the sync email that reports the failure. "none" means
-that no alarm and no email reports it: the paragraph says what shows it instead. Alarm names show the GitLab form;
-the Confluence alarm has the same name with `ConfluenceImport`. The first action for each alarm is in the
-[runbook alarm table](../RUNBOOK.md#alarms-audit).
-
-| Id | Failure | Alarm or email |
-|---|---|---|
-| D1.1 | The schedule cannot start ImportSource | `ImportSourceScheduleDlqAlarm`; `IndexSourceSourceFreshnessAlarm<source>` |
-| D1.2 | A machine hits its timeout | `ImportSourceTimedOutExecutionsAlarm`; `IndexSourceTimedOutExecutionsAlarm` |
-| D1.3 | An Owner stops a run | `ImportSourceAbortedExecutionsAlarm`; `IndexSourceAbortedExecutionsAlarm` |
-| D1.4 | 1 source fails, the other carries on | `IndexSourceSourceFreshnessAlarm<source>` |
-| D1.5 | An Owner redrives a failed run | none |
-| D2.1 | A run finds the source lock held | none |
-| D2.2 | A run ends without its release | none |
-| D2.3 | SystemStateTable fails at `AcquireImport` | "RAG sync: import failed" email |
-| D2.4 | The run lost the source lock | `GitLabImportErrorsAlarm`; "RAG sync: import failed" email; "RAG sync: index failed" email |
-| D2.5 | `MarkDraining` fails | `IndexSourceSourceFreshnessAlarm<source>`; "RAG sync: import failed" email |
-| D2.6 | Release at once or after the drain | none |
-| D3.1 | A bad, expired or revoked token (HTTP 401) | `GitLabImportStaleProjectAlarm`; `GitLabImportErrorsAlarm` |
-| D3.2 | 1 project or space cannot be listed | `GitLabImportStaleProjectAlarm` |
-| D3.3 | A GitLab project is renamed or moved | `GitLabImportStaleProjectAlarm` |
-| D3.4 | GitLab `compare` fails | none |
-| D3.5 | A large project or space needs many importer calls | `GitLabImportDurationAlarm`; `GitLabImportErrorsAlarm` |
-| D3.6 | A Confluence page moves between spaces | none |
-| D3.7 | A Confluence label change does not bump the page version | none |
-| D3.8 | A state file is corrupt | `GitLabImportErrorsAlarm`; "RAG sync: import failed" email |
-| D3.9 | A Confluence page carries more than 50 labels | none |
-| D3.10 | A first GitLab import at company size is long | `GitLabImportDurationAlarm`; `ImportSourceTimedOutExecutionsAlarm` |
-| D4.1 | A large file (no size cap) | none |
-| D4.2 | A file that is not UTF-8 | `GitLabImportHeldBackAlarm` |
-| D4.3 | 1 file still fails after retries | `IndexSourceSourceFreshnessAlarm<source>` |
-| D4.4 | A held-back document is logged once | `GitLabImportHeldBackAlarm` |
-| D5.1 | A metadata file over the metadata cap | `GitLabImportHeldBackAlarm` |
-| D5.2 | The importer stops mid-write | `GitLabImportErrorsAlarm`; `GitLabImportDurationAlarm` |
-| D5.3 | 2 documents declare 1 identifier (no longer applies) | none |
-| D5.4 | An exact-index row without `sourceUri` (no longer applies) | none |
-| D6.0 | The index request does not start IndexSource | `IndexSourceDlqAlarm`; `IndexSourceQueueAgeAlarm` |
-| D6.1 | Bedrock refuses the start | "RAG sync: index failed" email |
-| D6.2 | The job fails | "RAG sync: index failed" email |
-| D6.3 | The job reports an unknown status | `IndexSourceTimedOutExecutionsAlarm` |
-| D6.4 | The vector index or Knowledge Base is deleted or replaced | `QueryApiApi5xxAlarm`; "RAG sync: index failed" email |
-| D6.5 | `ClientToken` limits on `StartIngestionJob` are unproven | none |
-| D6.6 | The job cannot index some documents but ends `COMPLETE` | `S3VectorsKbKbIngestionFailureAlarm`; "RAG sync: index failed" email |
-| D7.1 | The commit transaction fails | "RAG sync: index failed" email |
-| D7.2 | `PutMetricData` fails after the commit | `IndexSourceSourceFreshnessAlarm<source>` |
-| D7.3 | The last complete sync is older than 48 h | `IndexSourceSourceFreshnessAlarm<source>` |
-| D7.4 | The last complete sync item is missing or invalid | none |
-| Q1.1 | The client stops waiting | none |
-| Q1.2 | A status without a JSON `error` | none |
-| Q1.3 | Related links (no longer applies) | none |
-| Q2.1 | The stage throttle rejects the excess | none |
-| Q2.2 | All 20 Lambda slots are busy | `QueryApiQueryFnThrottlesAlarm` |
-| Q2.3 | Anyone with the URL reaches the Lambda | none |
-| Q2.4 | The Backstage backend refuses a question | none |
-| Q3.0 | A missing or wrong shared secret | none |
-| Q3.1 | An untrusted browser origin | none |
-| Q3.2 | A content type that is not JSON | none |
-| Q3.3 | A malformed body | none |
-| Q3.4 | A question over 4,000 characters | none |
-| Q3.6 | The audit write for a rejected request fails | `ObservabilityAuditDeliveryFailedAlarm` |
-| Q3.7 | Configuration is wrong at cold start | `QueryApiQueryFnErrorsAlarm`; `QueryApiApi5xxAlarm` |
-| Q4.1 | The Content pause is on | none |
-| Q4.2 | The pause item is not a boolean | none |
-| Q4.3 | The pause state cannot be read | `QueryApiApi5xxAlarm` |
-| Q5.1 | The daily counter reaches the cap | `ObservabilityCapReachedAlarm` |
-| Q5.2 | The Spend stop is set | `CostControlSpendStopSetAlarm` |
-| Q5.3 | The SystemStateTable call fails | `QueryApiApi5xxAlarm` |
-| Q5.4 | A repeated request is not deduplicated | none |
-| Q5.5 | The allowance is spent before work that can still fail | none |
-| Q6.1 | The exact lookup fails (no longer applies) | none |
-| Q6.2 | An exact row has no `sourceUri` (no longer applies) | none |
-| Q6.3 | The `service-repo` pattern matches too much (no longer applies) | none |
-| Q7.1 | The model goes Legacy or loses access | `ObservabilityPermanentRetrievalErrorsAlarm` |
-| Q7.2 | Bedrock throttles `Converse` | `ObservabilityBedrockThrottlesAlarm` |
-| Q7.3 | Generation passes the request deadline | `QueryApiQueryFnDurationAlarm` |
-| Q7.4 | Generation returns text with no references | `ObservabilityRefusalRateAlarm` |
-| Q7.5 | Converse returns no answer text | `QueryApiApi5xxAlarm` |
-| Q7.6 | The input-output guardrail blocks the question | `ObservabilityRefusalRateAlarm` |
-| Q7.7 | The input-output guardrail settings are missing | `QueryApiQueryFnErrorsAlarm`; `QueryApiApi5xxAlarm` |
-| Q7.8 | The model cites an unknown marker, or no marker | `ObservabilityRefusalRateAlarm` |
-| Q7.9 | Rerank fails (with a reranker only) | `QueryApiApi5xxAlarm` |
-| Q7.10 | Generation runs the input-output guardrail (resolved) | none |
-| Q7.15 | The full-text field is not `ACTIVE` yet | none |
-| Q7.16 | The embedding or `QueryVectors` fails | `QueryApiApi5xxAlarm`; `ObservabilityPermanentRetrievalErrorsAlarm` |
-| Q7.17 | The conversation store or the follow-up rewrite fails | none |
-| Q7.18 | 2 requests arrive at the same moment in 1 session | none |
-| Q7.14 | A session id from another user does not open | none |
-| Q8.1 | The guardrail has no grounding filter | `QueryApiApi5xxAlarm` |
-| Q8.2 | `ApplyGuardrail` throttles or fails | `QueryApiApi5xxAlarm` |
-| Q8.3 | An answer over 5,000 characters | `ObservabilityRefusalRateAlarm` |
-| Q8.4 | A question over 1,000 characters | none |
-| Q8.5 | The Non-answer check fails | none |
-| Q8.6 | The grounding threshold 0.7 is not calibrated | `ObservabilityRefusalRateAlarm` |
-| Q9.1 | The audit write fails for a routed request | `ObservabilityAuditDeliveryFailedAlarm`; `QueryApiApi5xxAlarm` |
-| Q9.2 | The audit record keeps personal data | none |
-| Q10.1 | Error copy is fixed per kind | none |
-| Q10.2 | An answer has no index status | none |
-| P1 | `cdk deploy` waits at the IAM approval prompt with no TTY | none |
-| P2 | A Legacy model passes the availability check | none |
-| P3 | The account already holds its 1 AWS-services Cost Anomaly monitor | none |
-| P4 | Reserved concurrency 20 can exceed a new account's unreserved concurrency floor | none |
-| P5 | No source is configured | none |
-| P6 | The GitLab secret holds a generated placeholder after deploy | `GitLabImportStaleProjectAlarm`; "RAG sync: import failed" email |
-| P7 | A change to a setting that cannot change in place | none |
-| P8 | The production pipeline has never run | none |
-| P9 | Closed: CI piped `get.pnpm.io/install.sh` to `sh` | none |
-| P10 | A non-EU model ARN | none |
-| P11 | Context `invocationLogging=on` | none |
-| C1 | The `project` cost-allocation tag is not active | none |
-| C2 | The monthly budget reaches 100 % ACTUAL | `CostControlSpendStopSetAlarm` |
-| C3 | AWS changes the Budgets message wording | `CostControlBudgetWatcherUnrecognisedAlarm` |
-| C4 | Budgets data is late | none |
-| C5 | Failed requests still spend allowance | none |
-| C6 | Bedrock throughput and Lambda concurrency are shared with the other project | `ObservabilityBedrockThrottlesAlarm` |
-| C7 | The Budget watcher Lambda fails | `CostControlBudgetWatcherErrorsAlarm` |
-| C8 | The daily budget and Cost Anomaly only send email | none |
-| S1 | The API is public and unauthenticated | none |
-| S2 | Anyone can use up the organisation's daily allowance | `ObservabilityCapReachedAlarm` |
-| S3 | The `Origin` check is not access control | none |
-| S4 | Prompt injection through an indexed document | none |
-| S5 | No document-level ACL | none |
-| S6 | `POST /feedback` accepts any `traceId` and any verdict without auth | none |
-| S7 | A principal calls an importer directly | none |
-| S8 | The audit log keeps question text and source IP | none |
-| S9 | Budgets topic confused deputy | none |
-| S10 | In mode `none`, a session id is a bearer key | none |
-| S11 | Context `invocationLogging=on` logs unmasked prompts | none |
-| O1 | The ops email subscription is not confirmed | none |
-| O2 | A fresh stack holds `IndexSourceSourceFreshnessAlarm<source>` in ALARM | `IndexSourceSourceFreshnessAlarm<source>` |
-| O3 | Alarm thresholds do not fit the traffic | `QueryApiApi5xxAlarm`; `QueryApiQueryFnErrorsAlarm`; `ObservabilityRefusalRateAlarm` |
-| O5 | The Spend stop and the Content pause are cleared by hand | `CostControlSpendStopSetAlarm` |
-| O6 | The index mode | none |
-| O7 | Mode `secret-header`: an Owner rotates `ProxySecret` | none |
-| O8 | The feedback email Pipe fails | `FeedbackNotifyDlqAlarm` |

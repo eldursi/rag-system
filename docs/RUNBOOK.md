@@ -1067,3 +1067,210 @@ pnpm exec cdk destroy RagRetrievalStack RagIngestionStack
 The corpus S3 bucket empties itself in development (`autoDeleteObjects`). Production uses `RETAIN`.
 Never destroy a stack whose name does not start with `Rag`. If a stack still gets stuck, open its
 CloudFormation **Events** tab. That tab names the one resource that blocked the stack.
+
+## Appendix: probe recipes
+
+The failure ids (D, Q, P, C, S, O) refer to [failure modes](system/failure-modes.md).
+
+Run these against the **dev** account only. Every answered question costs model tokens and 1 of
+the daily allowance.
+
+**R0. Setup.** Run once per shell.
+
+```bash
+export AWS_REGION=eu-west-1
+res() { aws cloudformation describe-stack-resources --stack-name "$1" \
+  --query "StackResources[?ResourceType=='$2' && starts_with(LogicalResourceId,'$3')].PhysicalResourceId | [0]" --output text; }
+API="$(aws cloudformation describe-stacks --stack-name RagRetrievalStack \
+  --query "Stacks[0].Outputs[?starts_with(OutputKey,'QueryApiEndpoint')].OutputValue | [0]" --output text)"
+STATE="$(res RagIngestionStack AWS::DynamoDB::Table FreshnessTable)"   # SystemStateTable; the CDK id stays FreshnessTable
+GITLAB_FN="$(res RagIngestionStack AWS::Lambda::Function GitLabImportFn)"
+GITLAB_SECRET="$(res RagIngestionStack AWS::SecretsManager::Secret GitlabToken)"
+SYNC_SM="$(res RagIngestionStack AWS::StepFunctions::StateMachine ImportSourceMachine)"   # input {"source":"gitlab"}; its index request starts IndexSource
+OPS_TOPIC="$(res RagIngestionStack AWS::SNS::Topic OpsAlerts)"
+WATCHER_FN="$(res RagRetrievalStack AWS::Lambda::Function CostControlBudgetWatcher)"
+BUDGET_TOPIC="$(res RagRetrievalStack AWS::SNS::Topic CostControlBudgetAlarmTopic)"
+ACCOUNT="$(aws sts get-caller-identity --query Account --output text)"
+TODAY="$(date -u +%F)"
+# One question: $1 is the JSON body, the rest goes to curl.
+q() { local body="$1"; shift; curl -sS -w ' HTTP %{http_code}\n' -X POST "${API}query" \
+  -H 'content-type: application/json' -d "$body" "$@"; }
+audit() { aws logs tail /rag/audit-retrieval --since 10m --format short; }
+```
+
+**R1. 100-question burst.** Shows the stage throttle, reserved concurrency and the cap.
+
+```bash
+seq 100 | xargs -P 20 -I{} curl -s -o /dev/null -w '%{http_code}\n' -X POST "${API}query" \
+  -H 'content-type: application/json' \
+  -d '{"text":"How do I request annual leave?"}' | sort | uniq -c
+```
+
+Expected: `200` until the day's count reaches the deployed `dailyCap` (Q5.1), then `429` (`cost/over-cap`). Any `5xx` is Q2.2 or Q7.2.
+
+**R2. DynamoDB conditional failure on a seeded counter.**
+
+Use an isolated dev account. Stop all other query traffic for the full probe and restore. Confirm the
+account and the deployed `dailyCap` before proceeding. Do not run this probe across 00:00 UTC. A concurrent
+request or a UTC date change makes the saved counter unsafe to restore. If any command fails, stop and
+restore the saved item before allowing query traffic again.
+
+1. Read the existing item into a private temporary file. Check that the command succeeds before continuing.
+
+```bash
+umask 077
+R2_BACKUP=$(mktemp "${TMPDIR:-/tmp}/rag-counter.XXXXXXXX")
+aws dynamodb get-item --table-name "$STATE" --consistent-read \
+  --key "{\"pk\":{\"S\":\"count#$TODAY\"}}" --query Item --output json > "$R2_BACKUP"
+cat "$R2_BACKUP"  # An absent item is null. Keep this file until the restore is verified.
+```
+
+2. Set `DEV_DAILY_CAP` to the deployed dev cap. Seed the counter at that value, then ask 1 question.
+   Check that `TODAY` is still the current UTC date. The response must be 429 with `cost/over-cap`.
+
+```bash
+aws dynamodb put-item --table-name "$STATE" \
+  --item "{\"pk\":{\"S\":\"count#$TODAY\"},\"count\":{\"N\":\"$DEV_DAILY_CAP\"}}"
+q '{"text":"How do I request annual leave?"}'
+```
+
+3. Restore the original item from the file. If the file contains `null`, delete the seeded item instead.
+   Read the counter again and compare it with the saved file. Only then remove the file and resume traffic.
+
+```bash
+if [ "$(cat "$R2_BACKUP")" = "null" ]; then
+  aws dynamodb delete-item --table-name "$STATE" --key "{\"pk\":{\"S\":\"count#$TODAY\"}}"
+else
+  aws dynamodb put-item --table-name "$STATE" --item "file://$R2_BACKUP"
+fi
+aws dynamodb get-item --table-name "$STATE" --consistent-read \
+  --key "{\"pk\":{\"S\":\"count#$TODAY\"}}" --query Item --output json
+```
+
+**R3. A Budgets notification.** Direct invoke of the Budget watcher with a synthetic SNS record.
+
+```bash
+printf '{"Records":[{"EventSource":"aws:sns","Sns":{"TopicArn":"%s","Message":"AWS Budget Notification November 18, 2026\\nAWS Account %s\\nYou have exceeded the budgeted amount for budget: probe."}}]}' \
+  "$BUDGET_TOPIC" "$ACCOUNT" > budget-event.json
+aws lambda invoke --function-name "$WATCHER_FN" --cli-binary-format raw-in-base64-out \
+  --payload file://budget-event.json watcher-out.json
+q '{"text":"How do I request annual leave?"}'      # 429, kind cost/spend-stop; SpendStopSetAlarm
+aws dynamodb delete-item --table-name "$STATE" --key '{"pk":{"S":"spend-stop"}}'   # restore (RUNBOOK)
+```
+
+For C3, replace `AWS Budget Notification` with other text: the Budget watcher declines and logs
+`budget-notification-not-engaged`. For S9, replace the topic ARN: the Budget watcher declines.
+
+**R4. A bad token.** Write the bad value to a file; never put it on the command line.
+
+```bash
+umask 077; printf '{"token":"glpat-invalid-probe"}' > bad-token.json
+aws secretsmanager put-secret-value --secret-id "$GITLAB_SECRET" --secret-string file://bad-token.json
+rm -P bad-token.json
+aws stepfunctions start-execution --state-machine-arn "$SYNC_SM" --name "probe-badtoken-$(date +%s)" \
+  --input '{"source":"gitlab"}'
+```
+
+Expected: every child returns `failed` with `ListingUnavailable`, because no project can be listed. No importer
+Lambda fails. ImportSource releases the source lock at once, with no drain, sends 1 email ("RAG sync: import failed",
+error `ListingUnavailable`) and ends in `ImportFailed`. `GitLabImportStaleProjectAlarm` fires; `GitLabImportErrorsAlarm`
+does not. Confluence runs in its own execution and is not affected. `lock#gitlab` is absent afterwards.
+Restore: put the real token with the `read -rs` procedure in `docs/13_connecting_data_sources.md`.
+
+**R5. Concurrent runs.**
+
+```bash
+aws stepfunctions start-execution --state-machine-arn "$SYNC_SM" --name "probe-a-$(date +%s)" --input '{"source":"gitlab"}'
+sleep 10
+aws stepfunctions start-execution --state-machine-arn "$SYNC_SM" --name "probe-b-$(date +%s)" --input '{"source":"gitlab"}'
+```
+
+Expected: run B ends at `Skipped`, because run A still runs and owns `lock#gitlab`, and sends no email.
+
+**R6. An expired source lock.** The record needs the name and the ARN of an ImportSource execution that has
+ended, for example an earlier R5 run. A record without `executionArn` makes `AcquireImport` fail (`source-lock.ts`
+`safeToRecover` reads it), so the run ends in `ImportFailed`, not in a recovery.
+
+```bash
+OLD_NAME=<name of an ended ImportSource execution>
+OLD_ARN=<its execution ARN>
+aws dynamodb put-item --table-name "$STATE" --condition-expression 'attribute_not_exists(pk)' --item \
+  "{\"pk\":{\"S\":\"lock#gitlab\"},\"lockOwner\":{\"S\":\"import#$OLD_NAME\"},\"executionArn\":{\"S\":\"$OLD_ARN\"},\"lockExpiresAt\":{\"S\":\"2026-01-01T00:00:00Z\"},\"acquiredAt\":{\"S\":\"2025-12-31T11:30:00Z\"}}"
+aws stepfunctions start-execution --state-machine-arn "$SYNC_SM" --name "probe-expired-$(date +%s)" --input '{"source":"gitlab"}'
+```
+
+Expected [VERIFY, not run on the D-265 design]: the owner execution ended and the expiry plus 960 s has passed, so
+`AcquireImport` takes the record over with 1 conditional write. Repeat with `lockExpiresAt` 1 hour in the future:
+the run ends in `Skipped`. Restore: delete `lock#gitlab` only while `lockOwner` is still `import#$OLD_NAME`
+(`--condition-expression 'lockOwner = :o'`).
+
+**R7. A last complete sync older than 48 h.**
+
+```bash
+aws dynamodb get-item --table-name "$STATE" --key '{"pk":{"S":"source#gitlab"}}' > last-sync-backup.json
+aws dynamodb put-item --table-name "$STATE" --item \
+  '{"pk":{"S":"source#gitlab"},"snapshotCapturedAt":{"S":"2026-11-15T03:00:00Z"},"indexedAt":{"S":"2026-11-15T03:30:00Z"},"jobId":{"S":"probe"},"partial":{"BOOL":false}}'
+q '{"text":"How do I request annual leave?"}'      # 200, index.stale true
+```
+
+Restore: put the item from `last-sync-backup.json` back, or let the next good sync overwrite it.
+
+**R8. A Content pause.**
+
+```bash
+pnpm run content-pause pause --table "$STATE" --by probe --reason "failure-mode probe"
+q '{"text":"How do I request annual leave?"}'      # 503, kind content/paused
+```
+
+Restore: `pnpm run content-pause resume` with the 3 verification flags and a reference
+(`scripts/content-pause.ts` usage text).
+
+**R9. API entry probes.**
+
+```bash
+q '{"text":"hi"}' -H 'Origin: https://evil.example'             # 403 request/disallowed-origin
+curl -sS -X POST "${API}query" -H 'content-type: text/plain' -d 'hi'   # 415
+q '{bad'                                                           # 400 invalid JSON body
+q "{\"text\":\"$(head -c 5000 /dev/zero | tr '\0' a)\"}"           # 400 text exceeds 4000 characters
+curl -sS -X POST "${API}query" -H 'content-type: application/json' -d '{"text":" "}'    # 400 missing required field: text
+q '{"text":"How do I request annual leave?"}'         # repeated request: run twice
+q '{"text":"How do I request annual leave?"}'         # 2 audit records, 2 allowances
+audit
+```
+
+**R10. An unversioned exact row.** No longer applies: there is no exact table (D-268).
+
+**R11. GitLab content fixtures.** These need a real allowlisted test project and a valid token,
+which dev did not have on 2026-11-18. Commit each file, then run R5.
+
+```bash
+head -c 1100000 /dev/urandom | base64 > big.md                       # a large file: written, no size cap (D4.1)
+printf '# Caf\xe9\n\nLatin-1 body.\n' > latin1.md                     # not UTF-8: held back (D4.2)
+{ printf -- '---\ntitle: '; head -c 1100 /dev/zero | tr '\0' t; printf '\n---\n# Long title\n'; } > long-title.md   # metadata file over 1 KB (D5.1)
+```
+
+**R12. SNS subscription check.**
+
+```bash
+aws sns list-subscriptions-by-topic --topic-arn "$OPS_TOPIC" \
+  --query 'Subscriptions[].[Protocol,SubscriptionArn]' --output text
+```
+
+`PendingConfirmation` in place of an ARN means no alarm reaches anyone (O1).
+
+**R13. Alarm state.**
+
+```bash
+aws cloudwatch describe-alarms --state-value ALARM --query 'MetricAlarms[].AlarmName' --output text
+```
+
+**R14. Account concurrency.**
+
+```bash
+aws lambda get-account-settings --query 'AccountLimit.[ConcurrentExecutions,UnreservedConcurrentExecutions]'
+```
+
+The query Lambda reserves 20. Lambda refuses a reservation that leaves under 100 unreserved
+([AWS docs](https://docs.aws.amazon.com/lambda/latest/dg/configuration-concurrency.html), read 2026-12-03). Live dev,
+2026-12-03: `ConcurrentExecutions` 400, `UnreservedConcurrentExecutions` 378. [VERIFY: run this in the production
+account.]
