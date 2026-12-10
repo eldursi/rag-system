@@ -92,7 +92,7 @@ What this shows:
 - 11 hand-written cases on a 4-page mock corpus. This is evidence for a direction, not a calibration.
 
 ## Reviews of the experiment (2026-12-09)
-- Research (`.claude/reports/standard-grounding-research-2026-12-09.md`, local): CloudFormation and CDK still have no grounding tier
+- Research by a subagent (2026-12-09; its local report was deleted, this is the summary): CloudFormation and CDK still have no grounding tier
   (`describe-type` re-run 2026-12-09); no roadmap item or date. AWS: 0.7 is "a reasonable starting point" for Standard, but test
   thresholds on your own data and roll out in phases. Same size limits and price on both tiers. Standard supports about 70
   languages, Classic 3. With `eu.guardrail.v1:0` the check can run in 4 EU Regions.
