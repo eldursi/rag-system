@@ -14,14 +14,14 @@ tests, not from plans.
 | `Planned` | Only a plan, roadmap or ADR describes it. No code exists. |
 | `Unverified` | The code exists, but the repo has no test or live evidence for it. |
 | `Not built (owner decision)` | Left out on purpose. The entry names the decision; a change needs a new decision. |
-| `Retired` | No longer applies. The entry names the decision that retired it. |
+| `Retired` | Does not apply. The entry names the decision that retired it. |
 
 A status has no qualifier. A limit or a missing proof goes in the evidence line.
 
 - **Engine:** the system deploys 1 engine, the S3 Vectors engine (ADR-0017): `RagIngestionStack` and `RagRetrievalStack`.
 - **Code wins:** where a document and the code differ, this page follows the code and the [decision log](../decision-log.md).
-- **Stable IDs:** a gap in the numbering is a requirement that no longer applies. Older records cite short IDs (FR-1 to FR-23); the map is in the git history of the old `docs/requirements.md`.
-- **Live record:** the evidence line links the dated live record ([live 11-26](../archive/live-proof-2026-11-26.md)) where one exists.
+- **Stable IDs:** a gap in the numbering is a requirement that does not apply.
+- **Live record:** the evidence line links the live record ([live 11-26](../archive/live-proof-2026-11-26.md)) where one exists.
 - **Owner pages:** this page links to the page that owns a design instead of repeating it. Sync design: [architecture](architecture.md) and [diagrams](diagrams.md). Source lock: [domain model](../04_domain_model.md). Cost cap: [alternatives and cost](alternatives-and-cost.md). API protection: [architecture](architecture.md).
 
 ---
@@ -53,8 +53,8 @@ A status has no qualifier. A limit or a missing proof goes in the evidence line.
     - How: IndexSource calls `StartIngestionJob` per request; the importers start no job. Only 1 ingestion job runs across the Knowledge Base at a time. An index request has exactly 5 keys: `source`, `importId`, `snapshotCapturedAt`, `importComplete`, `partial`.
     - Evidence: `infra/constructs/index-source-construct.ts`, `tests/index-source-construct.test.ts`.
 - **FR-ING-10** (`Partial`) The system must sync every configured source twice a day with 2 Standard Step Functions machines, as the only sync owners.
-    - How: ImportSource runs 1 execution per source, then IndexSource runs 1 execution per index request. Each source has its own schedule, off until `syncSchedulesEnabled` is `true` (`infra/constructs/sync-timing.ts`: `SYNC_SCHEDULE_HOURS_UTC`). Design: [architecture](architecture.md), [diagrams](diagrams.md) section 6, ADR-0022, D-133, D-265.
-    - Evidence: `tests/architecture/sync-cadence.architecture.test.ts`, `tests/architecture/stack-ownership.architecture.test.ts`. Dev runs it on the source mock: its live acceptance checks passed on 2026-12-02 and 2026-12-03 ([where it runs](system-map.md#where-it-runs)). It has not run against a real GitLab or Confluence.
+    - How: ImportSource runs 1 execution per source, then IndexSource runs 1 execution per index request. Each source has its own schedule, off until `syncSchedulesEnabled` is `true` (`infra/constructs/sync-timing.ts`: `SYNC_SCHEDULE_HOURS_UTC`). Design: [architecture](architecture.md), [diagrams](diagrams.md) section 6, ADR-0022.
+    - Evidence: `tests/architecture/sync-cadence.architecture.test.ts`, `tests/architecture/stack-ownership.architecture.test.ts`. Dev runs it on the source mock: its live acceptance checks pass ([where it runs](system-map.md#where-it-runs)). It does not run against a real GitLab or Confluence.
 - **FR-ING-11** (`Partial`) The system must index only employee-readable GitLab projects and Confluence spaces configured for import.
     - How: restricted content is made employee-readable upstream or excluded (ADR-0010). The allowlists (`loadAllowlist`, `ingestion/aws/allowlist.ts`) enforce the technical part.
     - Evidence: `docs/adr/0010-index-only-employee-readable-corpus.md`; the configuration is the record; no separate approval exists (D-269). No company source is configured yet.
@@ -65,7 +65,7 @@ A status has no qualifier. A limit or a missing proof goes in the evidence line.
     - How: a document that is not UTF-8, has a malformed metadata file, or has a metadata file over the cap (the importer holds it back at 921 bytes and 30 keys, D-25), or that fails to read in 3 runs, logs `RAG_INGEST_HELD_BACK` (`ingestion/core/plan.ts`, `checkBudget`). A body has no size cap.
     - Evidence: `ingestion/tests/plan.test.ts`, `tests/architecture/sync-alarms.architecture.test.ts`.
 - **FR-ING-14** (`Implemented`) The system must split a source that is too large for 1 importer call into projects or spaces, and resume each one after a call stops.
-    - How: ImportSource runs 1 Standard child per project or space. The importer returns `more`, `retry`, `complete` or `failed`, and saves the state file after every batch of 25 documents (`BATCH_SIZE` in `ingestion/core/scope-run.ts`). No round cap and no deadline apply; the 12 h ImportSource timeout is the backstop (D-256 to D-262, D-265, ADR-0022).
+    - How: ImportSource runs 1 Standard child per project or space. The importer returns `more`, `retry`, `complete` or `failed`, and saves the state file after every batch of 25 documents (`BATCH_SIZE` in `ingestion/core/scope-run.ts`). No round cap and no deadline apply; the 12 h ImportSource timeout is the backstop (ADR-0022).
     - Evidence: `ingestion/tests/scope-worker.test.ts`, `ingestion/tests/scope-run-batches.test.ts`; `infra/constructs/import-batch-steps.ts`.
 
 ---
@@ -82,7 +82,7 @@ A status has no qualifier. A limit or a missing proof goes in the evidence line.
     - How: `INDEXED_PREFIXES` excludes `ingestion-state/` (`infra/config.ts`).
     - Evidence: `ingestion/README.md`.
 - **FR-IDX-05** (`Implemented`) The system must combine keyword (BM25) and vector retrieval with reciprocal rank fusion (RRF).
-    - How: `hybridRetriever` sends 1 `QueryVectors` call with a vector part and a keyword part (`src/implementations/s3vectors/hybrid-retrieval.ts`; D-180, ADR-0017 amendment).
+    - How: `hybridRetriever` sends 1 `QueryVectors` call with a vector part and a keyword part (`src/implementations/s3vectors/hybrid-retrieval.ts`; ADR-0017).
     - Evidence: `hybrid-retrieval.test.ts`, `tests/hybrid-search-index.test.ts`; [live 11-26](../archive/live-proof-2026-11-26.md); A/B result in [alternatives and cost](alternatives-and-cost.md#accuracy-evidence).
 
 ---
@@ -111,7 +111,7 @@ A status has no qualifier. A limit or a missing proof goes in the evidence line.
     - How: the filter `deprecated: { $ne: true }` in `hybrid-retrieval.ts`; `SUPPRESS_DEPRECATED` in `src/compose.ts`.
     - Evidence: `src/implementations/s3vectors/hybrid-retrieval.test.ts`.
 - **FR-RET-11** (`Partial`) The system must rerank retrieved passages before generation.
-    - How: `converse-generation.ts` calls Bedrock Rerank in eu-central-1 (`RERANK_REGION`, `contracts/runtime-constants.ts`), only when `rerankerModelArn` is set. It is off by default because eu-west-1 has no Rerank ([ADR-0015 amendment](../archive/adr/0015-challenger-classic-kb-s3-vectors-bakeoff-decides.md), archived).
+    - How: `converse-generation.ts` calls Bedrock Rerank in eu-central-1 (`RERANK_REGION`, `contracts/runtime-constants.ts`), only when `rerankerModelArn` is set. It is off by default because eu-west-1 has no Rerank ([ADR-0015](../archive/adr/0015-challenger-classic-kb-s3-vectors-bakeoff-decides.md), archived).
     - Evidence: ticket 21 measures it. No test proves a gain.
 
 ---
@@ -129,7 +129,7 @@ A status has no qualifier. A limit or a missing proof goes in the evidence line.
     - Evidence: `tests/architecture/query-api.architecture.test.ts` ("synthesizes the Guardrail GROUNDING filter with Action BLOCK").
 - **FR-ANS-04** (`Implemented`) The system must turn a grounded non-answer ("I couldn't find this in the docs") into a refusal with the Non-answer check.
     - How: the check runs on every grounded answer. When the check is unavailable, the grounded answer ships unchecked.
-    - Evidence: `bedrock-non-answer-check.test.ts`, `answer-policy.test.ts`; ADR-0008 amendment (live-verified 3 of 3).
+    - Evidence: `bedrock-non-answer-check.test.ts`, `answer-policy.test.ts`; ADR-0008 (live-verified 3 of 3).
 - **FR-ANS-05** (`Implemented`) The system must return only citations that resolve to a retrieved passage, show 1 number per source, and refuse when no citation resolves (invariant C1).
     - How: `resolveCitations` in `answer-policy.ts` drops a citation whose `passageRef` has no passage. Citations with the same `sourceUri` (or the same title and text when there is no URI) share 1 number. `addMarkers` writes ` [n]` into the answer text (D-264).
     - Evidence: `answer-policy.test.ts`, `src/modules/serving/handler.test.ts`; [domain model](../04_domain_model.md) (C1).
@@ -144,7 +144,7 @@ A status has no qualifier. A limit or a missing proof goes in the evidence line.
     - Evidence: `src/implementations/serving/lambda-handler.test.ts`.
 - **FR-ANS-09** (`Partial`) The system must answer multi-turn follow-ups with the earlier turns as context.
     - How: a follow-up sends `x-rag-session-id`. `ConverseGeneration` reads the last 6 turns (setting `conversationWindowTurns`) from `ConversationTable` and rewrites the question into a standalone one for retrieval. Detail below the list.
-    - Evidence: live in dev on 2026-11-19 (stale id) and 2026-11-27 (follow-up, D-205); `conversation-expiry.test.ts` and live in dev on 2026-12-03 (expired id, D-268). Open: mode `secret-header`.
+    - Evidence: live in dev for a stale id, a follow-up and an expired id; `conversation-expiry.test.ts`. Open: mode `secret-header`.
 - **FR-ANS-10** (`Not built (owner decision)`) The system must stream answers to the chat UI.
     - How: not built. The API Gateway REST API precludes streaming (ADR-0019).
     - Evidence: none; no code.
@@ -160,9 +160,9 @@ A status has no qualifier. A limit or a missing proof goes in the evidence line.
 - **Mode `secret-header`:** the session id is signed for 1 signed-in User.
 - **Code:** `src/implementations/serving/lambda-handler.ts` (`SESSION_HEADER`, `contracts/http-headers.ts`), `src/modules/serving/session-binding.ts`, `converse-generation.ts`, `dynamo-conversation-store.ts`, `frontend/packages/backstage-plugin-rag/src/chat/conversation.ts`.
 - **Tests:** `src/modules/router/router.test.ts` ("hands the caller session to generation and returns the session the turn ended in"; "another user's token starts a new session: 200, never a 4xx, and the mismatch is in the audit record"); `frontend/packages/backstage-plugin-rag/test/chat/useRagConversation.test.tsx`.
-- **Live, 2026-11-19 (deploy 11):** a made-up id in `x-rag-session-id` answered 200 with a new session and `sessionRestarted: true` ([owner checklist](../owner-checklist.md) row 7.1, D-122).
-- **Live, 2026-11-27:** "What is its escalation path?" after a question on the incident process answered in context with 1 citation. `ConversationTable` held 2 turns and the audit record said `sessionRestarted: false` (D-205).
-- **Expiry (D-268):** a session expires logically 24 h after its last saved turn. A read returns no history when `ttl` is expired (`ttl <= now`), missing or invalid. The turn then starts a new session id, and its save sets a fresh 24 h `ttl` (`dynamo-conversation-store.ts`, `conversation-expiry.test.ts`). Live in dev on 2026-12-03: an expired session started a new session with `sessionRestarted` (D-268).
+- **Live in dev, stale id:** a made-up id in `x-rag-session-id` answered 200 with a new session and `sessionRestarted: true` ([owner checklist](../owner-checklist.md) row 7.1).
+- **Live in dev, follow-up:** "What is its escalation path?" after a question on the incident process answered in context with 1 citation. `ConversationTable` held 2 turns and the audit record said `sessionRestarted: false`.
+- **Expiry:** a session expires logically 24 h after its last saved turn. A read returns no history when `ttl` is expired (`ttl <= now`), missing or invalid. The turn then starts a new session id, and its save sets a fresh 24 h `ttl` (`dynamo-conversation-store.ts`, `conversation-expiry.test.ts`). Live in dev: an expired session started a new session with `sessionRestarted`.
 - **Open:** the user binding in mode `secret-header` (dev runs mode `none`).
 - **Limit:** 2 requests at the same moment in 1 session do not lose a turn. The save is conditional on the last turn number. On a conflict it reads again, adds the turn after the stored turns and retries once. A second conflict loses that turn, still returns the answer and sets `sessionSaveFailed` on the audit record (D-234, `dynamo-conversation-store.ts`; [failure-modes](failure-modes.md) Q7.18).
 
@@ -258,7 +258,7 @@ Why the cap exists: [alternatives and cost](alternatives-and-cost.md). Values: `
     - Evidence: [RUNBOOK](../RUNBOOK.md) "Spend stop"; proven live in dev.
 - **FR-OPS-03** (`Implemented`) The system must count every fresh guarded retrieval and generation attempt, also when the caller repeats a request key.
     - How: the request key links audit records only. There is no transaction (D-138).
-    - Evidence: `src/modules/serving/handler.test.ts`, `src/modules/router/router.test.ts`; ADR-0007 amendment.
+    - Evidence: `src/modules/serving/handler.test.ts`, `src/modules/router/router.test.ts`; ADR-0007.
 - **FR-OPS-04** (`Implemented`) The system must set the Spend stop automatically when the monthly AWS Budgets threshold is breached.
     - How: Budgets, then SNS, then the Budget watcher Lambda (`infra/constructs/cost-control-construct.ts`). The daily budget only alerts OpsAlerts.
     - Evidence: `tests/budget-watcher.test.ts`, `tests/architecture/cost-controls.architecture.test.ts` (D-84).
@@ -326,7 +326,7 @@ grounded, cited answers, given safely and at a bounded cost.
 
 ### FR-ANS-03 — Grounding enforced BLOCK-only
 - The synthesized Guardrail carries a `GROUNDING` filter with `action: 'BLOCK'` and `enabled: true` (never detect-only).
-- `Grounding.check` is called with **all three** inputs - the Question (Bedrock's `query` qualifier), the answer and the Evidence - because contextual grounding rejects a call without the `query` qualifier (live finding, ADR-0008, 2026-06-23).
+- `Grounding.check` is called with **all three** inputs - the Question (Bedrock's `query` qualifier), the answer and the Evidence - because contextual grounding rejects a call without the `query` qualifier (live finding, ADR-0008).
 - The runtime implementation refuses the answer on a detected GROUNDING block, even if the guardrail config changes.
 - *Verified by:* `tests/architecture/query-api.architecture.test.ts`, `src/implementations/bedrock/guardrails-grounding.test.ts`.
 
@@ -336,7 +336,7 @@ grounded, cited answers, given safely and at a bounded cost.
 - If the check's backend fails, the already-grounded answer ships unchecked.
 - The check runs on every grounded answer when it is wired, because every answer is generated.
 - The out-of-corpus revenue case refuses on repeated runs (measured 3/3; `eval:live` refusal 2/2 across runs).
-- *Verified by:* `src/implementations/bedrock/bedrock-non-answer-check.test.ts`, `src/modules/answering/answer-policy.test.ts`, ADR-0008 amendment.
+- *Verified by:* `src/implementations/bedrock/bedrock-non-answer-check.test.ts`, `src/modules/answering/answer-policy.test.ts`, ADR-0008.
 
 ### FR-ANS-05 — Citation integrity (C1)
 - A citation whose `passageRef` does not resolve to a passage is dropped and never returned.
@@ -411,7 +411,7 @@ These are left out on purpose. Adding one starts with a new decision.
 - **Document-level access control.** Only employee-readable pages are indexed instead. Source: ADR-0010, AGENTS.md rule 7.
 - **Webhooks or real-time sync.** The owner decided that 1 sync a day is enough (plan decision OD8).
   The code syncs more often: twice a day ([times](architecture.md#the-ingestion-path-end-to-end)).
-  A webhook adds a public route and a GitLab Premium dependency. Source: Owner 2026-11-18, spec "Out of Scope".
+  A webhook adds a public route and a GitLab Premium dependency. Source: owner, spec "Out of Scope".
 - **Per-team cost.** The cost cap is org-wide only. Source: ADR-0005, AGENTS.md rule 6.
 - **IP allowlist.** There is none. Source: D-48, ADR-0019; `query-api.architecture.test.ts` "keeps no allowedCidrs or aws:SourceIp gate in code, scripts or deployment config".
 - **Non-EU models.** `global.` and non-EU profiles are refused at deploy. Source: D-45, AGENTS.md rule 1.
@@ -419,14 +419,14 @@ These are left out on purpose. Adding one starts with a new decision.
 
 ### Future work, not MVP
 
-The owner wants these after the MVP (owner, 2026-11-26). Each one starts with a new decision.
+The owner wants these after the MVP. Each one starts with a new decision.
 
 - **Attachments.** Index the text attachments of a page (PDF, Word, Excel) and diagram source files
   (draw.io), not only the page text. The Bedrock default parser already reads PDF, Word and Excel
   text. The importer accepts only UTF-8 text (a body that is not UTF-8 is held back, `ingestion/sources/gitlab-client.ts`),
   so attachments need their own path for binary files. Each attachment needs a metadata file
   that points to its parent page. This reverses D-71 (no attachments are exported).
-- **Images, to be considered later.** The owner excluded images and video for now (owner, 2026-11-27).
+- **Images, to be considered later.** The owner excluded images and video for now.
   Today the default parser keeps only the alt text of an image (D-179). Open questions before images
   come back:
     - The answer has no field for an image, and there is no authenticated route to serve one. Public
@@ -439,22 +439,3 @@ The owner wants these after the MVP (owner, 2026-11-26). Each one starts with a 
       cannot change in place (D-22).
 - **An MCP server.** Let coding tools ask the corpus through the Model Context Protocol. The owner decided:
   only our own server, Cursor and Kiro first, hosted on AgentCore Gateway.
-
----
-
-## 11. How the system compares with common RAG practice
-
-RAG (retrieval-augmented generation) means: find the passages that match a question, then let a
-model write the answer from them. The retrieval is close to "naive RAG"; the answering is not.
-
-| Stage | Ours | Common practice | Open ticket |
-|---|---|---|---|
-| Retrieval | Hybrid search: the question is embedded once, and 1 S3 Vectors query merges a keyword (BM25) and a vector ranking with RRF. The top 12 passages go on. Chunking is `SEMANTIC` (ADR-0021). | Hybrid (keyword plus vector) search; see [alternatives and cost](alternatives-and-cost.md#accuracy-evidence). | Ticket 21: measure reranking and query decomposition against today's path |
-| Reranker | None by default. The answer path reranks only when `rerankerModelArn` is set. | A reranker re-orders passages by relevance (Anthropic, Contextual Retrieval, 2024). | Ticket 21 |
-| Follow-up questions | The last 6 turns are kept, a setting ([retention](data-flow-inventory.md)), and a follow-up is rewritten into a standalone question for retrieval. | n/a | none |
-| Answering | Deprecated documents are filtered out. A cite-or-refuse gate runs 1 grounding check and the Non-answer check. | "Naive RAG" answers from whatever it retrieved. | none |
-| Visibility and brakes | Every answer shows the index age. An audit record keeps the steps. Hard cost brakes stop a runaway bill. | Often absent `[VERIFY: needs a cited survey of RAG systems]`. | none |
-| Evaluation | Not yet measured against an Evaluation set. | A measured Evaluation set (D-213). | The real-corpus Evaluation set (D-226); ticket 42 |
-
-The AWS best-practices check (deleted 2026-12-02; outcomes are in the decision log)
-covers the deployed system.

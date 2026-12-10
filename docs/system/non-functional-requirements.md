@@ -15,11 +15,10 @@ No number is guessed or borrowed from industry practice. Where the repo gives no
 | `Planned` | The intent is written down, but no code enforces it. |
 | `Unverified` | A number is stated, but nothing in the repo measures or enforces it. |
 | `Not built (owner decision)` | Left out on purpose. The entry names the decision; a change needs a new decision. |
-| `Retired` | No longer applies. The entry names the decision that retired it. |
+| `Retired` | Does not apply. The entry names the decision that retired it. |
 
 A status has no qualifier. A limit or a missing proof goes in the target or evidence line. The evidence line links the
-dated live record ([live 11-26](../archive/live-proof-2026-11-26.md)) where one exists. The live proof of 2026-11-18 was deleted
-on 2026-12-02.
+live record ([live 11-26](../archive/live-proof-2026-11-26.md)) where one exists.
 
 Owner pages, so this page does not repeat them. Sync design: [architecture](architecture.md) and [diagrams](diagrams.md).
 Source lock: [domain model](../04_domain_model.md). Why the cost cap exists: [alternatives and cost](alternatives-and-cost.md).
@@ -43,7 +42,7 @@ Values to set: `DEPLOYER.md`. Alarm names and first actions: [RUNBOOK](../RUNBOO
     - Evidence: ADR-0008 marks 0.7 as uncalibrated: a refusal can vary on borderline questions.
 - **NFR-QUAL-04** (`Implemented`) Refusal of out-of-corpus questions must be deterministic across repeated runs.
     - Target: `eval:live` 9 of 9; refusal category 2 of 2 across runs; the revenue question refuses 3 of 3.
-    - How: the Non-answer check (ADR-0008 amendment).
+    - How: the Non-answer check (ADR-0008).
     - Evidence: [RAG quality roadmap](../14_rag_quality_roadmap.md) R1.
 - **NFR-QUAL-05** (`Partial`) An operator must be able to tune the retrieval breadth (top-k) without a code change.
     - Target: default 12; roadmap target 20 to 40.
@@ -58,17 +57,17 @@ Values to set: `DEPLOYER.md`. Alarm names and first actions: [RUNBOOK](../RUNBOO
     - How: not built.
     - Evidence: [roadmap](../14_rag_quality_roadmap.md) R5.
 - **NFR-QUAL-08** (`Not built (owner decision)`) A retrieval-score floor that decides whether a Question can be answered.
-    - Target: none, by decision. The scores overlap: in-corpus top-1 is 0.588 to 0.882, out-of-corpus is 0.516 to 0.631, and "Q3 revenue" scored 0.631, above an in-corpus question at 0.588. The Non-answer check replaced the gate.
+    - Target: none, by decision. The scores overlap: in-corpus top-1 is 0.588 to 0.882, out-of-corpus is 0.516 to 0.631, and "Q3 revenue" scored 0.631, above an in-corpus question at 0.588. The Non-answer check replaced the floor.
     - How: not built.
-    - Evidence: ADR-0008 amendment, [roadmap](../14_rag_quality_roadmap.md) R1.
+    - Evidence: ADR-0008, [roadmap](../14_rag_quality_roadmap.md) R1.
 - **NFR-QUAL-09** (`Planned`) The Evaluation must measure answer quality on an Evaluation set from the real Corpus. A low score blocks no release (D-213).
     - Target: no numeric pass mark. The NFR-QUAL-01 marks are placeholders.
     - How: the Deployer drafts the real-corpus set (`DEPLOYER.md` section 5, check 8).
-    - Evidence: [D-213](../decision-log.md#d-213), [D-214](../decision-log.md#d-214), [D-226](../decision-log.md#d-226).
+    - Evidence: [D-213](../decision-log.md#d-213), [D-226](../decision-log.md#d-226).
 
 **Known quality limits, accepted by ADR.** eu-west-1 has no Bedrock reranker, and this engine has no managed multi-hop.
 ADR-0015 (archived) and ADR-0017 accept both risks. The answer path can rerank in eu-central-1 when `rerankerModelArn` is set; no reranker is set by default.
-Hybrid search (BM25 plus vector) on the S3 Vectors index is the default (ADR-0017 amendment).
+Hybrid search (BM25 plus vector) on the S3 Vectors index is the default (ADR-0017).
 
 ---
 
@@ -96,13 +95,13 @@ Hybrid search (BM25 plus vector) on the S3 Vectors index is the default (ADR-001
 ## 3. Freshness and ingestion timeliness (`NFR-FRESH`)
 
 - **NFR-FRESH-01** (`Implemented`) Source content must sync at least twice a day, so 1 missed run cannot push the index past the 48-hour stale warning (`indexWarnAfterHours`).
-    - Target: 1 EventBridge Scheduler schedule per source starts ImportSource twice a day ([times](architecture.md#the-ingestion-path-end-to-end)). The freshness alarm pages after 22 h without a new Last complete sync.
+    - Target: 1 EventBridge Scheduler schedule per source starts ImportSource twice a day ([times](architecture.md#the-ingestion-path-end-to-end)). The freshness alarm fires after 22 h without a new Last complete sync.
     - How: ImportSource and IndexSource are the only sync owners; the importers have no schedule of their own (`infra/constructs/sync-timing.ts`, `import-source-construct.ts`).
     - Evidence: `tests/architecture/sync-cadence.architecture.test.ts`.
 - **NFR-FRESH-02** (`Implemented`) 2 runs must not write the same source at the same time.
     - Target: 1 [source lock](../04_domain_model.md) per source (`lock#<source>`). ImportSource times out at 12 h and IndexSource at 24 h. The lock expiry is fixed and never renewed: 45,000 s from the import start, 86,400 s from the IndexSource start. IndexSource polls every 60 s.
     - How: a running owner always causes a skip, and nothing stops an execution or a job. An unsafe import marks the lock draining and waits 960 s before it releases. An unsafe import is a child call that may still write, a removed project or space that cleanup had to skip (`CleanupDeferred`), a failed Map Run or a cleanup error. Any other failure releases at once. Redrive is denied on both machines. A failed GitLab import does not stop the Confluence sync. Design and recovery rules: [architecture](architecture.md), ADR-0022, D-265.
-    - Evidence: `ingestion/tests/source-lock.test.ts`, `ingestion/tests/scheduled-ownership.test.ts`, `ingestion/tests/source-isolation.test.ts`, `tests/architecture/sync-machines.architecture.test.ts`. The dev mock acceptance of D-265 passed on 2026-12-02 and 2026-12-03 ([where it runs](system-map.md#where-it-runs)). Accepted risk (owner, D-265): Bedrock can show an earlier job after a takeover, and it can overlap later import writes.
+    - Evidence: `ingestion/tests/source-lock.test.ts`, `ingestion/tests/scheduled-ownership.test.ts`, `ingestion/tests/source-isolation.test.ts`, `tests/architecture/sync-machines.architecture.test.ts`. The dev mock acceptance of D-265 passed ([where it runs](system-map.md#where-it-runs)). Accepted risk (owner, D-265): Bedrock can show an earlier job after a takeover, and it can overlap later import writes.
 - **NFR-FRESH-04** (`Implemented`) A Last complete sync must come only from a run that read its source completely.
     - Target: the index request carries `importComplete`. When it is false, `FinaliseResult` releases the lock and keeps the old Last complete sync. The freshness alarm fires when the source gets too old. A document held back after 3 failed reads does not make the import incomplete: that run records a Last complete sync, marked partial, and the held-back alarm fires (RD-5, D-276).
     - How: `infra/constructs/index-source-construct.ts` (`FinaliseResult`).
@@ -184,7 +183,7 @@ The monthly budget is not a step in the request. It acts later: at 100 % it sets
 | Query Lambda | 20 slots, 25 s, 4,000 characters | `QUERY_RESERVED_CONCURRENCY`, `queryTimeout` (`query-api-construct.ts`); `MAX_QUERY_CHARS` (`src/modules/serving/handler.ts`) |
 | Cost guard | `dailyCap` a UTC day, `monthlyBudgetUsd` a month; values: `DEPLOYER.md`, "The file, filled" | `deployment/production.json` |
 | Haiku 4.5, grounding | 5,000,000 TPM and 10,000 RPM; 106 text units/s | AWS quotas, read live ([scalability review](../research/scalability-review-2026-11-25.md) rows KB-4, KB-11) |
-| Embedding and `QueryVectors` | Titan Text Embeddings V2 on-demand: 6,000 requests and 300,000 tokens a minute, not adjustable (live dev Service Quotas `L-26C560CE`, `L-DE641971`, 2026-12-03). `QueryVectors`: "hundreds" of requests/s per index, no fixed number ([S3 Vectors best practices](https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-best-practices.html), read 2026-12-03) | The only answer path calls both on every question |
+| Embedding and `QueryVectors` | Titan Text Embeddings V2 on-demand: 6,000 requests and 300,000 tokens a minute, not adjustable (live dev Service Quotas `L-26C560CE`, `L-DE641971`). `QueryVectors`: "hundreds" of requests/s per index, no fixed number ([S3 Vectors best practices](https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-best-practices.html)) | The only answer path calls both on every question |
 
 At 20 slots and about 5 s an answer, the Lambda serves about 3 to 4 questions/s. This is inferred; no load test exists (KB-2).
 
@@ -243,7 +242,7 @@ These are settings, not measured times. At steady state, a project or space with
     - How: ticket 02 (verify tagged model spend).
     - Evidence: ADR-0011. The first real bill is open.
 - **NFR-COST-11** (`Partial`) Cost alerts must reach the Owner before the monthly stop.
-    - Target: a daily budget (code default 20 USD) and a Cost Anomaly Detection subscription (10 USD or more) alert `OpsAlerts`. An unrecognised Budgets message also alerts. AWS updates Budgets data up to 3 times a day, 8 to 12 hours apart (ADR-0007). A newly active tag can take up to 48 hours to reach the budgets (ADR-0018 amendment).
+    - Target: a daily budget (code default 20 USD) and a Cost Anomaly Detection subscription (10 USD or more) alert `OpsAlerts`. An unrecognised Budgets message also alerts. AWS updates Budgets data up to 3 times a day, 8 to 12 hours apart (ADR-0007). A newly active tag can take up to 48 hours to reach the budgets (ADR-0018).
     - How: `CfnAnomalySubscription` and `dailyBudgetUsd` in `cost-control-construct.ts`; `infra/lambdas/budget-watcher/index.ts`.
     - Evidence: `tests/architecture/cost-controls.architecture.test.ts`, `tests/budget-watcher.test.ts`. Tagged spend has not reached the budgets yet.
 
@@ -275,13 +274,13 @@ These are settings, not measured times. At steady state, a project or space with
     - Target: a stale or partial index shows in `index.stale` and `index.partial`. A vector-only search shows `hybridFallback` on the audit record. A failed session save shows `sessionSaveFailed`. Every other failure is a typed error with a `kind`, a status and an audit record.
     - How: `src/modules/router/router.ts`, `handler.ts`.
     - Evidence: `src/modules/router/router.test.ts`.
-- **NFR-REL-07** (`Implemented`) A step may fail and let the answer continue without it only when the answer does not depend on it. Every other failure must surface.
+- **NFR-REL-07** (`Implemented`) A step may fail and let the answer continue without it only when the answer does not depend on it. Every other failure must be reported.
     - Target: the Non-answer check, and conversation read, rewrite or save can fail without stopping an answer. Every retrieval, cost, freshness, grounding or audit failure is a typed error: 504 on timeout, 503 on the Content pause or an unreadable freshness state (`freshness/backend-unavailable`), 502 otherwise.
     - How: `src/modules/router/router.ts`.
     - Evidence: `router.test.ts`, `answer-policy.test.ts`, `dynamo-freshness-check.test.ts`.
 - **NFR-REL-08** (`Implemented`) When the Non-answer check is unavailable, the grounded answer must continue unchecked, so a check outage never refuses good answers.
     - Target: by design.
-    - How: `answer-policy.ts`; ADR-0008 amendment.
+    - How: `answer-policy.ts`; ADR-0008.
     - Evidence: `answer-policy.test.ts`.
 - **NFR-REL-09** (`Implemented`) A failed audit write must refuse the request on the answered path, and must be best effort on requests the API entry rejects.
     - Target: different by design, so a flood of malformed requests cannot cause an outage.
@@ -351,7 +350,7 @@ These are settings, not measured times. At steady state, a project or space with
 - **NFR-SEC-11** (`Partial`) IAM grants must be least-privilege and name their resources.
     - Target: the KB service role and the query Lambda grants name the KB ARN, the guardrail ARN, and the model and profile ARNs.
     - How: `infra/constructs/query-api-construct.ts`. 2 documented exceptions: `bedrock:Rerank` is granted on `*` because it has no resource type (only when `rerankerModelArn` is set); `ConversationTable` gets only `GetItem` and `PutItem`; `FeedbackTable` gets only `PutItem`. On SystemStateTable each role gets only its own keys: the query role reads `content-pause`, `source#<source>` and `spend-stop` and updates `count#*`; the Budget watcher puts `spend-stop`; the Pipe role `FeedbackNotify/PipeRole` reads the `FeedbackTable` stream, publishes to `OpsAlerts` and sends to `FeedbackNotifyDlq`, with no SystemStateTable grant. `s3vectors:QueryVectors` and `GetVectors` are on the 1 index ARN.
-    - Evidence: `tests/architecture/query-api-iam.architecture.test.ts`. The deploy role is still admin-broad: the CDK CloudFormation execution role `cdk-hnb659fds-cfn-exec-role-<account>-eu-west-1` has `AdministratorAccess` attached (live dev, 2026-12-03, `ListAttachedRolePolicies`).
+    - Evidence: `tests/architecture/query-api-iam.architecture.test.ts`. The deploy role is still admin-broad: the CDK CloudFormation execution role `cdk-hnb659fds-cfn-exec-role-<account>-eu-west-1` has `AdministratorAccess` attached (read live in dev with `ListAttachedRolePolicies`).
 - **NFR-SEC-12** (`Implemented`) Input must be validated and bounded at the API entry.
     - Target: NFR-SCALE-04.
     - How: `src/implementations/serving/lambda-handler.ts`.
@@ -365,7 +364,7 @@ These are settings, not measured times. At steady state, a project or space with
     - How: `RetentionDays.ONE_MONTH` in `infra/retrieval-stack.ts` and `infra/constructs/log-retention.ts`; `dynamo-feedback.ts`.
     - Evidence: `tests/architecture/stack-ownership.architecture.test.ts`, `tests/architecture/observability.architecture.test.ts`.
 - **NFR-SEC-15** (`Partial`) The system must handle personal data in the corpus, Question text and feedback comments: minimise it, redact it where built, and delete it by expiry.
-    - Target: owner rule (2026-11-30, [D-236](../decision-log.md#d-236)): automatic expiry deletes personal data (periods: [data-flow inventory](data-flow-inventory.md)). TTL deletion can lag. Only the Owner's AWS role reads the audit logs.
+    - Target: owner rule ([D-236](../decision-log.md#d-236)): automatic expiry deletes personal data (periods: [data-flow inventory](data-flow-inventory.md)). TTL deletion can lag. Only the Owner's AWS role reads the audit logs.
     - How, built: the expiry above; the input-output guardrail masks 6 types of personal data in answers (not names, emails, phones or usernames); the audit record keeps only a SHA-256 of a session id; error replies carry no internal detail; the Backstage plugin forwards only a SHA-256 of the user.
     - How, not built: the Owner's audit-log role is not in this repo, and the full Question text goes unchanged to the audit log.
     - Evidence: `tests/architecture/guardrail-version.architecture.test.ts`, `handler.test.ts`, `frontend/packages/backstage-plugin-rag-backend/test/router.test.ts`; `sessionHash` in `session-binding.ts`.
@@ -435,7 +434,7 @@ These are settings, not measured times. At steady state, a project or space with
     - Target: 18 architecture test suites in `tests/architecture/`. Topics: Region, stack ownership, wiring, implementations, observability, alarm names, query API shape and IAM, no AWS in core, sync alarms, cadence and machines, environment and response contracts, and others.
     - How: `tests/architecture/*.architecture.test.ts`. An architecture test changes only with an ADR (`AGENTS.md` rule 9).
     - Evidence: the files.
-- **NFR-MAINT-04** (`Implemented`) 1 green checkpoint must gate every change.
+- **NFR-MAINT-04** (`Implemented`) 1 green checkpoint must check every change.
     - Target: 3 checks, run 1 at a time. (1) `pnpm run check` = `typecheck`, `lint`, `lint:mermaid`, `test` (the ingestion tests included), `synth`. (2) `cd eval && python3 -m unittest discover -s tests -t .`. (3) `zensical build --strict`.
     - How: `package.json`; `AGENTS.md` ("Workflow for a ticket").
     - Evidence: the 3 commands. No GitLab CI run of the same jobs yet.
@@ -472,7 +471,7 @@ These are settings, not measured times. At steady state, a project or space with
 
 ## 10. Operational constraints (`NFR-OPS`)
 
-- **NFR-OPS-01** (`Implemented`) Every stack must deploy to eu-west-1 and fail fast if pinned elsewhere.
+- **NFR-OPS-01** (`Implemented`) Every stack must deploy to eu-west-1 and fail if pinned elsewhere.
     - Target: hard invariant.
     - How: asserted in each stack constructor (`infra/app.ts`, `ingestion-stack.ts`, `retrieval-stack.ts`).
     - Evidence: `tests/architecture/region.architecture.test.ts`.
@@ -480,7 +479,7 @@ These are settings, not measured times. At steady state, a project or space with
     - Target: `--context env=prod` sets `RemovalPolicy.RETAIN` and CloudFormation `terminationProtection`.
     - How: `buildApp` in `infra/app.ts`.
     - Evidence: `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts`.
-- **NFR-OPS-03** (`Implemented`) Every deploy must supply the model ARN. Without it, the deploy fails fast.
+- **NFR-OPS-03** (`Implemented`) Every deploy must supply the model ARN. Without it, the deploy fails.
     - Target: `--context modelArn=<eu. profile ARN>` on every `RagRetrievalStack` deploy.
     - How: `infra/retrieval-stack.ts`.
     - Evidence: `README.md` (Deploy), [dev deploy guide](../deploy-dev-from-a-laptop.md).
@@ -525,9 +524,9 @@ These are settings, not measured times. At steady state, a project or space with
 
 ## 11. Where non-functional targets are missing
 
-1. **No latency target.** Every response carries `latencyMs`, and an alarm fires at 80 % of the 25 s timeout (20,000 ms). No p50 or p95 budget exists. No uptime SLO and no RPO or RTO is an owner decision, not a gap. Rows: `NFR-LAT-05`. Closes with: a stated latency budget. Owner: Owner.
-2. **The cost ceiling is not checked against a bill.** The monthly budget sets the Spend stop, the daily budget only alerts, and the production budget comes from an estimate of 0.07 USD a question. Rows: `NFR-COST-04`, `NFR-COST-10`. Closes with: the first real bill. Owner: Owner.
-3. **Every quality pass mark is provisional.** `eval/pass_marks.json` calls itself a placeholder, ADR-0008 calls the 0.7 grounding threshold uncalibrated, and the live Evaluation has no overall floor. Rows: `NFR-QUAL-01`, `NFR-QUAL-02`, `NFR-QUAL-03`. Closes with: the real-corpus Evaluation set (`DEPLOYER.md` section 5, check 8; D-226) and measured baselines. Owner: Owner.
-4. **The personal-data rule is only partly enforced.** Expiry deletes data (D-236), but this repo defines no Owner role for the audit logs. The full Question text goes unchanged to `/rag/audit-retrieval`. No Content owner recertification period is set. Rows: `NFR-SEC-15`. Closes with: an Owner role for the audit logs, and a recertification period ([data-flow inventory](data-flow-inventory.md)). Owner: Owner.
-5. **Alarms reach a person only when 1 value is set.** `OpsAlerts` gets an email subscription only when `opsAlertEmail` is set. `infra/deployment-config.ts` requires the key for production, but the checked-in value is a placeholder. Until a real address confirms the AWS email, nobody hears about a failure. Rows: `NFR-OBS-05`. Closes with: a real `opsAlertEmail` and a confirmed subscription. Owner: Deployer.
-6. **No CI has run.** `.gitlab-ci.yml` defines the validate jobs and the manual production deploy, but the pipeline has not run in GitLab, and `eval:live` is not a blocking job. Rows: `NFR-MAINT-08`, `FR-EVAL-07`. Closes with: a first GitLab pipeline run. Owner: Owner.
+1. **No latency target.** No p50 or p95 budget exists. No uptime SLO and no RPO or RTO is an owner decision, not a gap. Rows: `NFR-LAT-05`. Closes with: a stated latency budget. Owner: Owner.
+2. **The cost ceiling is not checked against a bill.** The production budget comes from an estimate of 0.07 USD a question. Rows: `NFR-COST-04`, `NFR-COST-10`. Closes with: the first real bill. Owner: Owner.
+3. **Every quality pass mark is provisional.** The pass marks, the 0.7 grounding threshold and the live Evaluation floor are placeholders or missing. Rows: `NFR-QUAL-01`, `NFR-QUAL-02`, `NFR-QUAL-03`. Closes with: the real-corpus Evaluation set (`DEPLOYER.md` section 5, check 8) and measured baselines. Owner: Owner.
+4. **The personal-data rule is only partly enforced.** This repo defines no Owner role for the audit logs, sets no Content owner recertification period, and sends the full Question text unchanged to `/rag/audit-retrieval`. Rows: `NFR-SEC-15`. Closes with: an Owner role for the audit logs and a recertification period ([data-flow inventory](data-flow-inventory.md)). Owner: Owner.
+5. **Alarms reach a person only when 1 value is set.** `opsAlertEmail` is a placeholder in the checked-in file, so nobody hears about a failure until a real address confirms the AWS email. Rows: `NFR-OBS-05`. Closes with: a real `opsAlertEmail` and a confirmed subscription. Owner: Deployer.
+6. **No CI has run.** The pipeline in `.gitlab-ci.yml` has not run in GitLab, and `eval:live` is not a blocking job. Rows: `NFR-MAINT-08`, `FR-EVAL-07`. Closes with: a first GitLab pipeline run. Owner: Owner.

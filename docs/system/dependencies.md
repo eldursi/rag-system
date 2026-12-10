@@ -39,7 +39,7 @@ adds. No framework is banned by name. A new dependency needs the owner's approva
 Every package this repo declares, why it is here, and what the lock files resolve.
 Grounded in: `package.json`, `pnpm-lock.yaml`, `frontend/package.json`,
 `frontend/pnpm-lock.yaml`, `frontend/packages/*/package.json`,
-`requirements-docs.txt`, `ingestion/requirements.txt`, `tsconfig.json`, `vitest.config.ts`,
+`requirements-docs.txt`, `tsconfig.json`, `vitest.config.ts`,
 `eslint.config.mjs`, `cdk.json`, `mkdocs.yml` (the Zensical-compatible configuration), `.gitlab-ci.yml`.
 
 The repo has **2 independent pnpm install roots**. Each has its own manifest, lock file and
@@ -92,7 +92,7 @@ The repo also has **1 Python requirements file**. It is a **pip input, not a pnp
 
 6 packages. 5 resolve to 3.1170.0; `@aws-sdk/client-s3vectors` resolves to 3.1177.0. The Node Lambdas **bundle** them
 (`bundling: { externalModules: [] }`) instead of the runtime's built-in SDK. This is deliberate: the
-pinned SDK version ships, not the runtime's.
+functions run the pinned SDK version, not the runtime's.
 
 | Package | Range | Resolved | Why it's here |
 |---|---|---|---|
@@ -101,7 +101,7 @@ pinned SDK version ships, not the runtime's.
 | `@aws-sdk/client-cloudwatch-logs` | `^3.1170.0` | 3.1170.0 | Immutable `/query` audit sink (`src/implementations/cloudwatch/cloudwatch-audit-log.ts`) |
 | `@aws-sdk/client-dynamodb` | `^3.1170.0` | 3.1170.0 | Base client for cost guard / freshness check / feedback / conversation turns |
 | `@aws-sdk/lib-dynamodb` | `^3.1170.0` | 3.1170.0 | Document client (auto-marshalling) so implementations never touch raw `AttributeValue` (`src/implementations/dynamo/client.ts`) |
-| `@aws-sdk/client-s3vectors` | `^3.1177.0` | 3.1177.0 | `QueryVectors` for hybrid search (`src/implementations/s3vectors/{client,hybrid-retrieval}.ts`); `GetIndex` for the index-mode gate of `deploy:review` (`scripts/deploy-production.ts` `indexModeVerdict`). |
+| `@aws-sdk/client-s3vectors` | `^3.1177.0` | 3.1177.0 | `QueryVectors` for hybrid search (`src/implementations/s3vectors/{client,hybrid-retrieval}.ts`); `GetIndex` for the index-mode check of `deploy:review` (`scripts/deploy-production.ts` `indexModeVerdict`). |
 
 ## Backend / infra — dev dependencies
 
@@ -203,26 +203,22 @@ The root has `vitest 5.1.1` and TypeScript 6.0.3. The frontend has `vitest 2.1.9
 ### 5. Every Node Lambda bundles its own AWS SDK (Low)
 
 `bundling: { externalModules: [] }` is set on the query Lambda, the Budget watcher, the eval runner and the 6 ingestion Lambdas (`ingestionFunction`). The pinned `@aws-sdk/*` clients go into each artifact.
-The artifacts are larger. An AWS SDK CVE needs a redeploy of every function, not only a runtime rollover. This is deliberate: the pinned SDK version ships.
+The artifacts are larger. An AWS SDK CVE needs a redeploy of every function, not only a runtime rollover. This is deliberate: the functions run the pinned SDK version.
 
-### 6. The ingestion Lambdas no longer use an unpinned SDK (resolved)
-
-The ingestion Lambdas used to run Python on the runtime's own `boto3`. They are Node.js 24 now and bundle the pinned SDK (item 5), so local tests and production use the same SDK version.
-
-### 7. Vendored Mermaid has no dependency tracking (Low)
+### 6. Vendored Mermaid has no dependency tracking (Low)
 
 A 3.4 MB minified bundle sits in `docs/javascripts/`, and the vendored woff2 fonts are the same. `pnpm audit` and Dependabot-style tools cannot see them.
 A refresh is a manual re-vendor. This is acceptable for an internal docs site.
 
-### 8. The root lint is thin (Low)
+### 7. The root lint is thin (Low)
 
 `typescript-eslint` is installed, but the root `eslint.config.mjs` sets `rules: {}` for `**/*.ts`. The only enforced rule is the ban on AWS imports in core.
 Root lint excludes `frontend/**`. `frontend/` has its own ESLint 9 config with the `jsx-a11y` and `react-hooks` plugins.
 Mitigation: `tests/architecture/no-aws-in-core.architecture.test.ts`.
 
-### 9. XSS safety of the answer is a dependency default (High)
+### 8. XSS safety of the answer is a dependency default (High)
 
 `AnswerView` renders the model's answer with `react-markdown` (`10.1.0`, exact). The answer comes from employee-written documents. `react-markdown` escapes raw HTML unless a plugin turns it back on.
-Checked 2026-12-03: `frontend/**/src` has no `rehype-raw`, no `dangerouslySetInnerHTML` and no `skipHtml` override.
-Adding `rehype-raw` would turn a malicious corpus document into script in a colleague's browser: stored XSS from a 1-line dependency change.
-Mitigation: review notes. No test exists, because nothing has happened yet.
+`frontend/**/src` has no `rehype-raw`, no `dangerouslySetInnerHTML` and no `skipHtml` override.
+Adding `rehype-raw` would turn a malicious corpus document into script in a colleague's browser: a stored XSS from a 1-line dependency change.
+Mitigation: review notes. No test covers this.
