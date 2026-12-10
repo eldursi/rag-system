@@ -37,10 +37,10 @@ Fill the **Decided on** and **Decision** columns. When a row is settled, record 
 
 | # | Decision or action | Why it matters | Decided on | Decision |
 |---|---|---|---|---|
-| 4.1 | `dailyCap` and `monthlyBudgetUsd` for the company account | The budget must be at least `dailyCap` x 30 x 0.07 USD, or the monthly stop trips in normal use. Current values: `DEPLOYER.md`, "The file, filled" | | |
+| 4.1 | `dailyCap` and `monthlyBudgetUsd` for the company account | The budget must be at least `dailyCap` x 30 x 0.07 USD, or the monthly stop triggers in normal use. Current values: `DEPLOYER.md`, "The file, filled" | | |
 | 4.2 | Who activates the `project` cost-allocation tag in the company account | Only the Organizations management account can; 24 to 48 hours of lead time after the first deploy | | |
 | 4.3 | Does the dev account stay deployed after the handover? | The dev stacks cost a little every month; the monthly budget stops answering at its limit | | |
-| 4.4 | Delete the log groups left behind by deleted dev stacks (`RagStack`, `RagDocsStack`, `RagWebStack`, old custom-resource Lambdas) | They have no retention, so they never expire; about 200 KB in total. The owner runs the delete commands | | |
+| 4.4 | Delete the log groups that deleted dev stacks leave in the dev account (`RagStack`, `RagDocsStack`, `RagWebStack`, old custom-resource Lambdas) | They have no retention, so they never expire; about 200 KB in total. The owner runs the delete commands | | |
 
 ## 5. Operations
 
@@ -65,7 +65,7 @@ The code is tested, but these facts need a live deploy. Record the date, the com
 | # | Check | What proves it | Checked on | Result |
 |---|---|---|---|---|
 | 7.1 | Mode `secret-header` only: another user's signed session id starts a new session | Send user A's `sessionId` with user B's `x-rag-user`. Worked when: status 200 and `sessionOwnerMismatch: true` in the audit record | | Not run: dev runs mode `none`. Covered by unit tests |
-| 7.2 | A sync reads the bundled allowlist | Start 1 sync with a real token. Worked when: the importer log shows the scopes from `allowed-projects.json` (and `allowed-spaces.json` when Confluence is on) | | The package and the environment were checked on 2026-11-19; no sync with a real token has run |
+| 7.2 | A sync reads the bundled allowlist | Start 1 sync with a real token. Worked when: the importer log shows the scopes from `allowed-projects.json` (and `allowed-spaces.json` when Confluence is on) | | The package and the environment were checked; no sync with a real token has run |
 
 Related pages: `DEPLOYER.md` (its questions overlap rows 2.1, 2.2, 2.4, 4.1, 4.2 and 5.1),
 `docs/system/data-flow-inventory.md` (personal data).

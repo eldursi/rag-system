@@ -292,7 +292,7 @@ Replace each `<…>` by the rule below the block.
   Set a value from 1 to 20 only if an Owner asks. A larger window costs more per follow-up question (D-273).
 - The 0.07 USD in the budget rule covers a follow-up with at most 3 earlier turns. With 6 turns, the worst case is
   0.098 USD a question. If every question is a long follow-up, the Spend stop can stop answers before the month
-  ends. The Owner accepted this risk (D-273, 2026-12-03). Do not change the rule.
+  ends. The Owner accepted this risk (D-273). Do not change the rule.
 - `syncSchedulesEnabled`: leave it out for the first deploy. Add `true` only after a manual sync with the real
   tokens completes (section 5, check 2). Until then the 2 sync schedules stay off.
 - `sourceImport`: leave it out unless an Owner gives other numbers. Per source (`gitlab`, `confluence`):
@@ -342,9 +342,9 @@ flowchart TD
 
 ### Switch an account to the TypeScript ingestion (ADR-0025, ADR-0026)
 
-Do this once, for an account that ran the earlier Python ingestion. A new account skips it: its first sync starts from
-nothing. The new ingestion keeps its memory in a different form (1 state file per project or space), and it cannot read
-the old memory. So the documents are imported again, and the Knowledge Base embeds them again. This costs embeddings.
+Do this once, for an account that ran the Python ingestion. A new account skips it: its first sync starts from
+nothing. The TypeScript ingestion keeps its memory as 1 state file per project or space, and it cannot read
+the Python ingestion's memory. So the documents are imported again, and the Knowledge Base embeds them again. This costs embeddings.
 Use the dev account first.
 
 1. Pause the sync: set context `syncSchedulesEnabled` to `false` and deploy, or disable the 2 schedules in the console.
@@ -375,9 +375,9 @@ If a step fails, stop and report. Do not edit state files by hand: use "Reset 1 
 
 ### Before you update an account that already has the stacks (D-266)
 
-The D-266 rename replaces the 2 sync state machines. `DescribeExecution` is allowed only on the new machines. A
-`lock#<source>` item that an old execution left behind then blocks that source: the ownership check cannot read the
-old execution. A first deploy in a new account has no such item and needs none of this.
+The D-266 naming replaces the 2 sync state machines. `DescribeExecution` is allowed only on the current machines. A
+`lock#<source>` item that an execution of an older machine left behind blocks that source: the ownership check cannot read that
+execution. A first deploy in a new account has no such item and needs none of this.
 
 Preferred: recreate the stacks (greenfield, D-266). Delete and deploy again, as the Owner decides.
 
@@ -393,7 +393,7 @@ Otherwise, 4 steps before section 4, step 7:
    done
    ```
 
-2. Find the system state table (SystemStateTable; its CDK id stays `FreshnessTable`, ADR-0024):
+2. Find the system state table (SystemStateTable; its CDK id is `FreshnessTable`, ADR-0024):
 
    ```bash
    SYSTEM_STATE_TABLE=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
@@ -432,7 +432,7 @@ Otherwise, 4 steps before section 4, step 7:
    the protected branch.
    - Worked when: the 5 jobs are green, and the jobs `deployment:review` and `deployment:production`
      show as manual. If they are missing, `DEPLOYMENT_ENABLED` is not set or not protected.
-   - A validation job fails: the pipeline has never run in a real GitLab before. Stop and report.
+   - A validation job fails: the pipeline is untested in a real GitLab. Stop and report.
 
 4. **Run `deployment:review`.** Click **Run** on it.
    - Worked when: the job is green, the log shows the model Region check report and the diff, and the
@@ -533,7 +533,7 @@ Otherwise, 4 steps before section 4, step 7:
 10. **AWS admin rights only: activate the cost tag.** The budgets count only spend that carries the tag
     `project`. A person who can sign in to the management account (owner answer 7) does this step
     there. In a standalone account, the person with AWS admin rights does it. **Do this step before Users get access.** Without
-    it the budget sees $0 and the monthly Spend stop can never trip.
+    it the budget sees $0 and the monthly Spend stop never starts.
     1. Wait until the stacks exist. AWS shows a tag key to Billing up to 24 hours after the first
        resource with that tag exists.
     2. Run:
@@ -550,7 +550,7 @@ Otherwise, 4 steps before section 4, step 7:
     5. The pre-deploy checks show a `WARN` for the inactive tag before the first deploy. After the stacks
        exist, it shows a `FAIL` until the tag is Active. `pnpm run deploy:review` uses the same
        rule. It refuses to write the review while the tag is inactive and the stacks exist. If the CI
-       identity cannot read the tag status, the review prints a `WARN` and goes on. So always run the
+       identity cannot read the tag status, the review prints a `WARN` and continues. So always run the
        check below.
     - Worked when this prints `Active`:
       `aws ce list-cost-allocation-tags --tag-keys project --region us-east-1 --query "CostAllocationTags[0].Status" --output text`
@@ -780,7 +780,7 @@ before it and a random suffix after it.
 | `"partial":true` in `index`, and `RAG_INGEST_HELD_BACK` in the importer log names a document | The importer excluded the document. Alarm: `GitLabImportHeldBackAlarm` (Confluence: `ConfluenceImportHeldBackAlarm`) | Report it. The Content owner fixes it at the source. |
 | A freshness alarm stays in `ALARM` more than 4 hours after section 5, check 2 ended | That source has no verified last complete sync. The run skipped it (`"acquired":false`), the import was incomplete, or the ingestion job did not end `COMPLETE` with 0 document failures. | Follow the alarm's row in [docs/RUNBOOK.md][runbook], "Alarms & audit". If the fix is not a token or a value in `deployment/production.json`, stop and report. |
 | 403 `request/forbidden` from Backstage | Backstage has no shared secret, or the wrong one | Section 4, step 9 |
-| `ImportBatch` times out for the same project or space on every run (`Task timed out after 900.00 seconds`; `GitLabImportDurationAlarm` fired first) | A large project or space normally does not time out: the importer stops at the time margin, returns `more`, and the next call continues. A hard timeout means 1 operation ran past that margin. The call then ends without a `RAG_INGEST_SCOPE_DONE` line. The catch marks the child `unsafe`, the run waits 960 s, releases the source and sends the email "RAG sync: import failed". | None. The importer saves its progress after each batch in the state file of that project or space (`ingestion-state/<source>/<URL-encoded project or space>.json`), and the next run goes on from there. If the same project or space times out 3 runs in a row, stop and report. Include the Lambda `REPORT` lines (they show the duration) and the Step Functions execution history (it shows which call timed out). |
+| `ImportBatch` times out for the same project or space on every run (`Task timed out after 900.00 seconds`; `GitLabImportDurationAlarm` fired first) | A large project or space normally does not time out: the importer stops at the time margin, returns `more`, and the next call continues. A hard timeout means 1 operation ran past that margin. The call then ends without a `RAG_INGEST_SCOPE_DONE` line. The catch marks the child `unsafe`, the run waits 960 s, releases the source and sends the email "RAG sync: import failed". | None. The importer saves its progress after each batch in the state file of that project or space (`ingestion-state/<source>/<URL-encoded project or space>.json`), and the next run continues from there. If the same project or space times out 3 runs in a row, stop and report. Include the Lambda `REPORT` lines (they show the duration) and the Step Functions execution history (it shows which call timed out). |
 | A deploy to existing stacks fails with `Cannot update export RagIngestionStack:ExportsOutputRef... as it is in use by RagRetrievalStack`, and `RagIngestionStack` shows `UPDATE_ROLLBACK_COMPLETE` | The change replaces a `RagIngestionStack` resource that `RagRetrievalStack` reads, for example SystemStateTable (CDK id `FreshnessTable`) after a key change. CloudFormation refuses to change a used export and rolls back. A first deploy cannot show this. | Stop and report (section 8). Do not delete a stack, because that loses the API URL, and a replaced SystemStateTable loses the Spend stop and the Content pause. The fix is a code change: a 2-step deploy that keeps the old export for 1 deploy. |
 | The deploy fails with `Specified ReservedConcurrentExecutions for function decreases account's UnreservedConcurrentExecution below its minimum value` | The account limit is under 20 + both importer `concurrency` values + 100 (section 2, check 8) | Request the quota increase, then deploy again |
 | `AWS account mismatch: expected …, got …` | The CI identity is in the wrong account | Fix the CI identity (section 2, check 7) |
@@ -789,7 +789,7 @@ before it and a random suffix after it.
 | The TLS policy update is refused, or `apiStatus` stays `UPDATING` after 30 minutes (`aws apigateway get-rest-api`) | API Gateway is still applying the change, or it refused the policy | Wait 30 minutes and read again. If it stays, stop and report the full output and the CloudFormation event (section 8). Do not delete the API. |
 | `deployment:review` fails with `vector index mode is ... not ENHANCED` | The vector index is not in mode `ENHANCED`, so every hybrid search would fail | Stop and report (section 8). The owner changes the index mode; the S3 Vectors `UpdateIndexMode` API changes it in place. No re-ingest is needed. Then run section 4, step 4 again. |
 | `FeedbackNotifyDlqAlarm` is in `ALARM` | A thumbs-down email failed 3 times or was over 1 hour old. Users are not affected. | Read the message in `FeedbackNotifyDlq`, the Pipe error log and the row in [docs/RUNBOOK.md][runbook]. A permission error means a role or topic policy fault: stop and report, because code would need to change. |
-| `S3VectorsKbKbIngestionFailureAlarm`, or failed documents in an ingestion job | The Knowledge Base may refuse the `STRING_LIST` attribute `identifiers` | Read the failure reasons with `aws bedrock-agent get-ingestion-job`. If they name `identifiers`, stop and report them with the document keys: code would need to change. |
+| `S3VectorsKbKbIngestionFailureAlarm`, or failed documents in an ingestion job | The Knowledge Base can refuse the `STRING_LIST` attribute `identifiers` | Read the failure reasons with `aws bedrock-agent get-ingestion-job`. If they name `identifiers`, stop and report them with the document keys: code would need to change. |
 | No feedback email arrives within 10 minutes of a sent thumbs-down report | The email subscription is `PendingConfirmation`, the Pipe is not `RUNNING`, or the email failed | Check the subscription of `OpsAlerts` is confirmed (section 4, step 9). Check the Pipe `FeedbackNotify` is `RUNNING` (`aws pipes describe-pipe`). Check `FeedbackNotifyDlq` and `FeedbackNotifyDlqAlarm`. If both are clear and the subscription is confirmed, stop and report. |
 
 ---
@@ -805,7 +805,7 @@ before it and a random suffix after it.
 - `frontend/packages/backstage-plugin-rag/README.md`: the Backstage install and the shared secret (section 4, step 9).
 - [docs/manual-cdk-deployment.md][manual-cdk]: the checks before access opens, and the cleanup after a failed first deploy, for the person with AWS admin rights.
 - [docs/13_connecting_data_sources.md][sources]: each source, its token and its settings.
-- `deployment/README.md`: the optional keys of `production.json` and the CI gate.
+- `deployment/README.md`: the optional keys of `production.json` and the CI check.
 - [docs/RUNBOOK.md][runbook]: each alarm and its first action, after the handover.
 
 ---

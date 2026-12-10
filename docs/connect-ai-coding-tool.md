@@ -1,11 +1,12 @@
 # Ask the docs from an AI coding tool (test gateway)
 
 Until the platform team sets up the company MCP gateway, you can reach the docs assistant from an AI
-coding tool (Claude Code, Cursor, Kiro) through this test gateway, like this: see [Connect](#connect).
+coding tool (Claude Code, Cursor, Kiro) through this test gateway. The steps are in [Connect](#connect).
 
-MCP is a standard way for AI tools to call outside tools. The test gateway is a dev-only MCP
-endpoint in front of `POST /query` ([D-207](decision-log.md#d-207)). It offers 1 tool, `ask_the_docs`, with 1 input,
-`text`. The gateway is an Amazon Bedrock AgentCore Gateway. It speaks MCP version 2025-03-26 only.
+MCP (Model Context Protocol) is a standard way for AI tools to call outside tools. The test gateway is a
+dev-only MCP endpoint in front of `POST /query` ([D-207](decision-log.md#d-207)). It offers 1 tool,
+`ask_the_docs`, with 1 input, `text`. The gateway is an Amazon Bedrock AgentCore Gateway. It speaks MCP
+version `2025-03-26` only.
 
 ## How the gateway reaches the documents
 
@@ -45,13 +46,13 @@ If the command prints nothing, no gateway exists in that account. Ask a develope
 3. Ask a question about the docs. Claude Code calls `ask_the_docs`.
 4. To remove it, run `claude mcp remove rag-docs -s local`.
 
-**Cursor.** Put this in `.cursor/mcp.json`. The owner has not tested Cursor yet `[VERIFY: needs a test in Cursor]`.
+**Cursor.** Put this in `.cursor/mcp.json`. The owner has not tested Cursor `[VERIFY: needs a test in Cursor]`.
 
 ```json
 { "mcpServers": { "rag-docs": { "url": "<URL>" } } }
 ```
 
-**Kiro.** Put the same JSON in `.kiro/settings/mcp.json`. The Kiro docs give this path and a `url` field for a remote server (Kiro docs: MCP configuration, https://kiro.dev/docs/mcp/configuration/, read 2026-12-03). The owner has not tested Kiro yet `[VERIFY: needs a test in Kiro]`.
+**Kiro.** Put the same JSON in `.kiro/settings/mcp.json`. The Kiro docs give this path and a `url` field for a remote server (Kiro docs: MCP configuration, https://kiro.dev/docs/mcp/configuration/). The owner has not tested Kiro `[VERIFY: needs a test in Kiro]`.
 
 ## Limits
 
@@ -63,7 +64,7 @@ If the command prints nothing, no gateway exists in that account. Ask a develope
 - Dev imports from a source mock, not from a real GitLab or Confluence ([where it runs](system/system-map.md#where-it-runs)).
   The sync schedules are off in dev, so answers can show `stale: true`.
 - The gateway also lists its own search tool, `x_amz_bedrock_agentcore_search`. Ignore it.
-- The test gateway is temporary. When the company gateway exists, we hand over and remove it
+- The test gateway is temporary. When the company gateway exists, the team hands over to it and removes the test gateway
   (ticket `03-hand-over-to-company-gateway`).
 
 ## Deploy and remove (developer)

@@ -3,7 +3,7 @@
 Internal, org-wide question answering over the GitLab Markdown and Confluence pages configured for import, on AWS
 **eu-west-1**.
 
-- **Ask:** Users ask questions in Backstage (a chat widget plus a backend plugin). They get grounded answers with citations, or a refusal.
+- **Ask:** Users ask questions in Backstage (a chat widget plus a backend plugin). The system returns a grounded answer with citations, or a refusal.
 - **Follow-ups:** a follow-up question continues the same conversation.
 - **Engine:** vector plus keyword search on the S3 Vectors index that a Bedrock Knowledge Base fills, then a Bedrock `Converse` call with an `eu.` Claude profile and a guardrail.
 - **Sync:** a twice-daily sync imports changed Markdown and page text. A large first sync resumes across runs.
@@ -14,7 +14,7 @@ Internal, org-wide question answering over the GitLab Markdown and Confluence pa
 > authentication. What that means, and the `secret-header` option (ADR-0020):
 > [system map, "Read this first"](docs/system/system-map.md#read-this-first-access-and-status).
 
-> **Dev-only MCP route.** Until the company MCP gateway exists, a dev test gateway lets Claude Code, Cursor or Kiro ask the docs.
+> **Dev-only MCP route.** The company MCP gateway does not exist yet. A dev test gateway lets Claude Code, Cursor or Kiro ask the docs.
 > It has no sign-in. See [`docs/connect-ai-coding-tool.md`](docs/connect-ai-coding-tool.md).
 
 Status lives in the ticket `Status:` lines under `.scratch/` and in [`docs/decision-log.md`](docs/decision-log.md).
@@ -51,7 +51,7 @@ zensical build --strict                                         # the only check
 
 - `pnpm run check` does not cover the frontend, the Python eval suite or the documentation build.
 - Read the vitest test count, not only the exit code: "no tests" means a broken install (`pnpm install --frozen-lockfile` fixes it).
-- The same commands are the CI jobs ([`docs/ci-pipeline.md`](docs/ci-pipeline.md)). The GitLab pipeline has not run yet; the repository remote is GitHub, which does not run `.gitlab-ci.yml`.
+- The same commands are the CI jobs ([`docs/ci-pipeline.md`](docs/ci-pipeline.md)). The GitLab pipeline has not run. The repository remote is GitHub, which does not run `.gitlab-ci.yml`.
 
 ## Deploy and operate
 
@@ -81,5 +81,5 @@ Start pages:
 - [`docs/system/architecture.md`](docs/system/architecture.md): the code-grounded reference.
 - [`docs/system/functional-requirements.md`](docs/system/functional-requirements.md) and [`docs/system/non-functional-requirements.md`](docs/system/non-functional-requirements.md): the requirements, each with its evidence.
 - [`docs/system/data-flow-inventory.md`](docs/system/data-flow-inventory.md): where personal data lives and for how long.
-- [`docs/adr/`](docs/adr/) and [`docs/decision-log.md`](docs/decision-log.md): the decisions. ADRs win over prose.
+- [`docs/adr/`](docs/adr/) and [`docs/decision-log.md`](docs/decision-log.md): the decisions. An ADR overrides prose.
 - [`AGENTS.md`](AGENTS.md): rules and navigation for agents; `CLAUDE.md` imports it.

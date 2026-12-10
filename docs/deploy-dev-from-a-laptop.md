@@ -49,7 +49,7 @@ A value that you leave out goes back to its default. For example, a deploy witho
    deploy deletes the alert subscription.
 
 3. Write down your settings once, as a zsh array. Use the values that the account had at its last deploy.
-   Pick 1 of the 3 variants. Each sets `groundingThreshold=0.6`: dev and production run 0.6 ([D-292](decision-log.md#d-292), [D-293](decision-log.md#d-293)).
+   Pick 1 of the 3 variants. Each sets `groundingThreshold=0.6`: dev and production run 0.6.
 
    **Mock sources.** The mock replaces GitLab and Confluence with 2 small fake sources. It needs no token and no
    `confluenceBaseUrl`. The allowlist must name the mock project and space. The mock cannot combine with
@@ -102,7 +102,7 @@ A value that you leave out goes back to its default. For example, a deploy witho
 
    **Worked when:** the last line is `pre-deploy checks: all checks passed`. A FAIL line has a `fix:` line under it.
 
-5. Preview. On an account with the old sync machines, do [the lock step](#before-step-5-on-an-account-that-already-has-the-stacks-d-266) first. This runs `cdk diff` and changes nothing:
+5. Preview. On an account with the old sync machines, do [the lock step](#before-step-5-on-an-account-that-already-has-the-stacks) first. This runs `cdk diff` and changes nothing:
 
    ```bash
    ./scripts/deploy-dev.sh $CTX
@@ -129,9 +129,9 @@ A value that you leave out goes back to its default. For example, a deploy witho
    **Worked when:** both stacks show `UPDATE_COMPLETE` (`CREATE_COMPLETE` on a first deploy). With a source set, the second command lists
    the ImportSource and IndexSource machines (`ImportSourceMachine...` and `IndexSourceMachine...` in AWS). Then run the [Test](#test) steps.
 
-### Before step 5 on an account that already has the stacks (D-266)
+### Before step 5 on an account that already has the stacks
 
-The D-266 rename replaces the 2 sync state machines. `DescribeExecution` is allowed only on the new machines, so a
+The current code replaces the 2 sync state machines. `DescribeExecution` is allowed only on the new machines, so a
 `lock#<source>` item from an old execution blocks that source. Preferred in dev: recreate both stacks (greenfield).
 Otherwise run these 4 steps before step 5.
 
@@ -267,7 +267,7 @@ export RAG_QUICK_CHECK_OUT_OF_CORPUS_Q="<a question it certainly does not>"
 ```
 
 Left unset against a real corpus, 3 checks fail (200, not refused, citations) for a document that was never indexed.
-The script then says "the deploy works: the corpus most likely cannot answer this question".
+The script then prints a line that starts with "the deploy works" and says the corpus cannot answer this question.
 For the mock, use `How long is each team on call?` and `What is the capital of France?`. The mock content is:
 
 - GitLab `README.md`: "The team ships every Tuesday". GitLab `docs/onboarding.md`: laptop on day 1, buddy for 2 weeks.
@@ -571,7 +571,7 @@ with a `fix:` line under each FAIL. All checks are reads except 1 model probe pe
   deploy"). After it, the line is a `WARN` until the person with AWS admin rights confirms the email (Step 12).
 - The query API check (check 4d) reads the live API with `aws apigateway get-rest-api`. Before the
   first deploy it is a `PASS` ("no query API yet"). It is a `FAIL` on an `EDGE` API without
-  `--context queryApiMigration=regional-first`, and on that flag when the API already has the new TLS policy.
+  `--context queryApiMigration=regional-first`. It is also a `FAIL` when the API already has the new TLS policy and that flag is set.
   See "Redeploy of an existing dev API" under "After this guide".
 
 **Worked when:** the last line is `pre-deploy checks: all checks passed` and the exit code is 0. Each model
@@ -686,7 +686,7 @@ point where you had to guess, ask a question or read code. Write "none" if there
 - Production deploys run only in GitLab CI. Do not set `GITLAB_CI`.
 - Deploy only `RagIngestionStack` and `RagRetrievalStack`. The script names them. Never use `--all`.
 - Use a dev or sandbox account. Do not index company data in it.
-- Everything lands in eu-west-1. The code refuses any other region.
+- Everything deploys to eu-west-1. The code refuses any other region.
 
 ### Why `deploy-dev.sh` is the only laptop path
 
@@ -732,14 +732,14 @@ S3 Vectors index first, then run it again. Never destroy a stack that holds real
   (`DEPLOYER.md`) does not need this note. API Gateway refuses the endpoint type and the TLS policy in
   1 update, so the change takes 2 deploys. The pre-deploy checks read the live API and fail on an `EDGE` API
   with this fix:
-  1. Deploy with `--context queryApiMigration=regional-first`. This turns the REST API from `EDGE` into
+  1. Deploy with `--context queryApiMigration=regional-first`. This changes the REST API from `EDGE` to
      `REGIONAL` and keeps the old policy `TLS_1_0`.
   2. Deploy again without that context. This sets TLS 1.2 or 1.3 (`SecurityPolicy_TLS13_1_2_2021_06`,
      access mode `BASIC`).
 
   The policy change takes about 15 minutes. The API answers while `apiStatus` is `UPDATING`. The API id
   stays, so the URL stays the same: the URL holds only the API id, the Region and the stage (AWS docs: Invoke REST APIs
-  in API Gateway, https://docs.aws.amazon.com/apigateway/latest/developerguide/how-to-call-api.html, read 2026-12-03). After that deploy, read the API URL again
+  in API Gateway, https://docs.aws.amazon.com/apigateway/latest/developerguide/how-to-call-api.html). After that deploy, read the API URL again
   ([Quick check](#quick-check)). If it differs from the URL that Backstage
   holds, the Backstage owner updates `rag.apiBaseUrl` of the Backstage backend plugin config and
   restarts the backend. Clients that offer only TLS 1.0 or 1.1 fail after the deploy.
