@@ -59,7 +59,7 @@ flowchart TD
   E -- no --> E1["403 Access refused, or 403, 415, 400 Couldn't answer that"]
   E -- yes --> F
   F["Freshness check: Content pause on, or unreadable?"]
-  F -- yes --> F1["503 Answering is paused"]
+  F -- yes --> F1["503 Paused for a content fix, or Answering is paused"]
   F -- no --> K
   K["Cost guard: Spend stop set?"]
   K -- yes --> K1["429 Paused: spending limit"]
@@ -227,7 +227,7 @@ state `ImportFailed`.
    - `AcquireImport` failed;
    - every project or space was unreadable (`ListingUnavailable`);
    - the result was malformed (`InvalidImportResult`);
-   - `SendIndexRequest` failed after 3 tries.
+   - `SendIndexRequest` failed after 3 retries (4 attempts).
 3. **Keep the record.** `MarkDraining` itself failed. The machine does not wait and does not release. Its email names
    the original error and says that `MarkDraining` failed. The source lock stays held until its expiry plus 960 s.
 
@@ -248,7 +248,7 @@ stateDiagram-v2
   Import --> Kept: MarkDraining failed
   Draining --> Released: after 960 s
   Send --> RequestSent: index request on the queue
-  Send --> Released: send failed after 3 tries
+  Send --> Released: send failed after 3 retries
   Draining: Draining, wait 960 s
   Released: Lock released, 1 email, ImportFailed
   Kept: Lock kept, 1 email, ImportFailed
@@ -406,7 +406,7 @@ The source lock is the item `lock#<source>` in SystemStateTable. Its owner is `i
 [domain model](../04_domain_model.md) defines it.
 
 **D2.1. A run finds the source lock held.** `AcquireImport` skips when the holder execution still runs, and it also
-skips when an ingestion job of that source is active. ImportSource then ends in `Skipped` and sends no email. Users see
+skips, when the holder execution has ended, if an ingestion job of that source is active. ImportSource then ends in `Skipped` and sends no email. Users see
 nothing, because the owner run does the work. The execution shows the `Skipped` end, and the freshness alarm fires if
 the skip repeats.
 
@@ -464,7 +464,7 @@ Where it lives:
 | D2.1 | `source-record.test.ts`, `scheduled-ownership.test.ts` |
 | D2.2 | `scheduled-ownership.test.ts`, `sync-machines.architecture.test.ts`; D-265 (the accepted risk) |
 | D2.3 | `CONTROL_RETRY` |
-| D2.4 | `assertOwner` in `ingestion/core/scope-worker.ts`; `scope-worker.test.ts`, `accept-index-request.test.ts` |
+| D2.4 | `assertOwner` in `ingestion/core/source-lock-port.ts`; `scope-worker.test.ts`, `accept-index-request.test.ts` |
 | D2.6 | `sync-machines.architecture.test.ts` |
 
 ### D3. List (source inventory)
@@ -499,8 +499,8 @@ and the old keys get removal markers (inferred). Old citations stay until the al
 Probe: rename a test project, run R5, read the importer log. Gap (test missing, Low): ticket 00f (live proof).
 
 **D3.4. GitLab `compare` fails.** `compare` can fail or time out (`compare_timeout`), or the stored SHA was
-force-pushed away. The adapter then walks the whole tree, as an inventory, and fetches only files whose blob id
-changed. A compare of more than 500 paths also walks the tree. Users see nothing, but GitLab gets more calls. Only a
+force-pushed away. The adapter then walks the whole tree, as an inventory, and fetches the files whose blob id
+changed, the files named in `refetch`, and held-back files whose blob id differs from the held-back one. A compare of more than 500 paths also walks the tree. Users see nothing, but GitLab gets more calls. Only a
 warning log records it.
 
 Probe: force-push a test branch, run R5.
@@ -529,14 +529,14 @@ behaviour, and the citations change URL.
 Probe: move a page between 2 allowlisted test spaces, run R5, list `confluence/` in the corpus bucket.
 
 **D3.7. A Confluence label change does not bump the page version.** Each space listing also reads the space's labels:
-1 call, plus 1 when the `deprecated` label is in use. The importer fetches every page whose label was added or
-removed, in 2 label phases. A deprecated page still answers until the next run.
+1 call, plus 1 when the `deprecated` label is in use (the counts hold without pagination and with 1 matching label id).
+The importer fetches every page whose label was added or removed. Label discovery runs in 2 label phases. A deprecated page still answers until the next run.
 
 Probe: add the `deprecated` label to a test page, run R5, read its metadata file in S3. Gap: [VERIFY] at the first
 live run that `content/labels` lists the global `deprecated` label.
 
 **D3.8. A state file is corrupt.** 1 state file does not parse, has an unknown shape, or names another scope. The file
-has no format version number, so a strict parser fails closed. The importer raises `StateCorruptError` before it asks
+has no format version number. Its strict parser rejects invalid state. The importer raises `StateCorruptError` before it asks
 the source anything and before it writes. The child returns `unsafe`, so the whole source run drains and fails. Every
 later run fails the same way. So the whole source stops refreshing, and the stale warning shows after 48 h.
 `GitLabImportErrorsAlarm` (or Confluence) fires. The email "RAG sync: import failed" names `StateCorruptError`. The
@@ -574,7 +574,7 @@ Where it lives:
 | D3.4 | `GitLabHttpSource.compare` in `gitlab-client.ts`; `ingestion/core/gitlab-scope-adapter.ts`; `COMPARE_MAX_PATHS`; `gitlab-scope-adapter.test.ts` |
 | D3.5 | `BATCH_SIZE` in `scope-run.ts`; `TIME_MARGIN_MS` in `scope-worker.ts`; `ingestion/core/retry.ts`; D-267, ticket 22; `scope-run-batches.test.ts`, `scope-worker.test.ts` |
 | D3.6 | `ingestion/core/confluence-scope-adapter.ts`; `confluence-scope-adapter.test.ts` (a moved page) |
-| D3.7 | `ConfluenceHttpSource.deprecatedIds`; `confluence-scope-adapter.test.ts`, `confluence-label-phases.test.ts`; [VERIFY] at the first live run that `content/labels` lists the global `deprecated` label |
+| D3.7 | `findDeprecatedLabel` and `labelPagesPage` called in `ingestion/core/confluence-scope-adapter.ts`; `confluence-scope-adapter.test.ts`, `confluence-label-phases.test.ts`; [VERIFY] at the first live run that `content/labels` lists the global `deprecated` label |
 | D3.8 | `parseState` and `StateCorruptError` in `ingestion/core/state.ts`; `scope-run.test.ts` ("a bad file is StateCorruptError, and nothing is written") |
 | D3.9 | `readPage` in `confluence-client.ts`; `ConfluenceHttpSource.deprecatedIds` |
 | D3.10 | `ingestion/handlers/run-import.ts`; D-267 |
@@ -609,7 +609,7 @@ A document that fails to read in 3 runs is held back with reason `unread-3-runs`
 Probe: no safe dev trigger. The unit tests cover it.
 
 **D4.4. A held-back document is logged once.** The state file keeps a held-back record per document with its version
-identity. The scope run reads the document again on every import, and a retry that fails again writes no new line. So
+identity. The scope run reads a document held back as `unread-3-runs` again on every import, and a retry that fails again writes no new line. A version held back for a fixed reason (not UTF-8, metadata over the budget) is not read again until the version changes. So
 its log line and the alarm fire once. An unfixed held-back document is silent after the first run.
 `GitLabImportHeldBackAlarm` fires once.
 
@@ -636,8 +636,8 @@ Probe: R11 (a 1,100-character front-matter title).
 
 **D5.2. The importer stops mid-write.** A timeout or a crash stops a batch in the middle. Before the first corpus
 write, the state file names the batch's keys as `inFlight`. The next call of that project or space takes the owner mark
-in 1 conditional write, which moves those keys to `refetch`, and logs `RAG_INGEST_RECOVERED`. It deletes nothing.
-Instead it fetches each key again and checks the stored object with `HEAD` for each of its 2 objects. An object whose
+in 1 conditional write, which moves those keys to `refetch`, and logs `RAG_INGEST_RECOVERED`. That step deletes nothing.
+The run then fetches each key again and checks the stored object with `HEAD` for each of its 2 objects. An object whose
 ETag equals the MD5 of the new bytes is adopted, and anything else is written with a condition. The timed-out call
 fails the whole source run: drain, then release, 1 email. Users see only a late refresh. `GitLabImportErrorsAlarm`
 (or Confluence) and `GitLabImportDurationAlarm` fire.
@@ -687,7 +687,7 @@ statistics. FinaliseResult releases the lock (`jobFailed` or `documentsFailed`).
 `IndexFailed`. The other source still runs (D1.4). This run writes no last complete sync. The email "RAG sync: index
 failed" reports it.
 
-Probe: the D5.1 fixture. After a withdrawal, runbook "Withdrawn content" step 4 confirms `COMPLETE`. The next job
+Probe: a metadata file over the cap, placed straight into a scratch corpus (the importer holds such a document back before upload, so only a direct upload reaches the job). After a withdrawal, runbook "Withdrawn content" step 4 confirms `COMPLETE`. The next job
 removes the vectors of a key with a removal marker.
 
 **D6.2a. The job outcome is unknown.** The start outcome is uncertain, the job status is unreadable, an active job
@@ -709,7 +709,9 @@ fires at the timeout.
 
 **D6.4. The vector index or Knowledge Base is deleted or replaced.** The sync then fails at `StartIngestionJob`.
 `/query` maps the error to `retrieval/permanent` or `retrieval/invalid-query` (inferred). Index settings cannot change
-in place. Every question gets 502. `QueryApiApi5xxAlarm` fires, and the email "RAG sync: index failed" goes out.
+in place. Deleting the Knowledge Base breaks ingestion only: the retriever calls the embedding model and S3 Vectors
+directly. Deleting the vector index breaks retrieval, and every question that reaches retrieval gets 502.
+`QueryApiApi5xxAlarm` fires, and the email "RAG sync: index failed" goes out.
 
 Probe: never on the shared dev account. Use a scratch stack only. Gap (test missing, Medium): new ticket. The index is
 `ENHANCED`.
@@ -727,7 +729,7 @@ cap. The Knowledge Base log then carries `number_of_resources_failed` above 0. F
 `documentsFailed` (D6.2). The failed documents are missing from answers, or keep their old vectors.
 `S3VectorsKbKbIngestionFailureAlarm` fires on the first such event, and the email "RAG sync: index failed" goes out.
 
-Probe: the D5.1 fixture.
+Probe: as D6.2, a metadata file over the cap placed straight into a scratch corpus.
 
 Where it lives:
 
@@ -770,7 +772,7 @@ Where it lives:
 | Failure | Where |
 |---|---|
 | D7.1 | `commit` in `source-lock.ts`; `finalise-index.ts`; `CONTROL_RETRY` |
-| D7.2 | `finalise_index` |
+| D7.2 | `finalise` in `ingestion/handlers/finalise-index.ts`; `publishFreshness` in `ingestion/aws/freshness-metric.ts` |
 | D7.3 | `indexStatus` in `dynamo-freshness-check.ts`; `FRESHNESS_ALARM_WINDOW_HOURS` in `sync-timing.ts` |
 | D7.4 | `indexStatus` in `dynamo-freshness-check.ts`; `dynamo-freshness-check.test.ts` |
 
@@ -792,7 +794,7 @@ wrong" with the browser's error.
 Probe: browser devtools offline mode.
 
 **Q1.2. A status without a JSON `error`.** A 401 or 403 maps to `not_allowed` ("Access refused") when the body is not
-JSON or has no string `error`. A 429, 502, 503 or 504 without a string `error` becomes `request/rate-limited`. This
+JSON or has no string `error`. When the body parses as JSON, a 429, 502, 503 or 504 without a string `error` becomes `request/rate-limited`; a body that is not JSON becomes `network_error`. This
 mapping is correct for the Backstage backend and the gateway.
 
 Probe: none needed.
@@ -1026,7 +1028,7 @@ Where it lives:
 ### Q7. Generation (`src/implementations/bedrock/converse-generation.ts`)
 
 **Q7.1. The model goes Legacy or loses access.** Bedrock refuses the call, and the error map returns
-`retrieval/permanent`. Every question gets 502 `retrieval/permanent`. LIVE: Bedrock refused Sonnet 4.5 as Legacy. The
+`retrieval/permanent`. Every question that reaches the model call gets 502 `retrieval/permanent` (a question with no passages is refused before it). LIVE: Bedrock refused Sonnet 4.5 as Legacy. The
 model probe of the pre-deploy checks catches this at deploy (P2). At run time, `ObservabilityPermanentRetrievalErrorsAlarm`
 pages OpsAlerts. It needs 1 audit record with `errorKind = retrieval/permanent` in 5 min.
 
@@ -1075,15 +1077,16 @@ fails. `QueryApiQueryFnErrorsAlarm` and `QueryApiApi5xxAlarm` fire.
 Probe: no trigger, because the construct always writes them.
 
 **Q7.8. The model cites an unknown marker, or no marker.** Code (inline or fenced) holds no marker. A bracketed number
-glued to a word that names no passage (`rows[0]`) is text. `parseCitationMarkers` gives an empty Draft. The step is
+glued to a word that names no passage (`rows[0]`) is text. A glued valid marker (`Friday[1]`) still counts as a marker. `parseCitationMarkers` gives an empty Draft. The step is
 `converse-unknown-marker` for an unknown marker, and `no-evidence` for no marker. Users get 200 `refused: true`.
 `ObservabilityRefusalRateAlarm` can fire.
 
 Probe: ask a question in dev.
 
 **Q7.9. Rerank fails (with a reranker only).** Rerank in eu-central-1 fails or returns nothing. `ConverseGeneration`
-then returns an error for the question (rerank step), and it does not skip Rerank silently. Users get 502
-`retrieval/backend-unavailable` after the allowance is spent. `QueryApiApi5xxAlarm` fires.
+then returns an error for the question (rerank step), and it does not skip Rerank silently. An empty rerank result gives 502
+`retrieval/backend-unavailable`. A thrown error goes through `toRetrievalError`: access errors give 502 `retrieval/permanent`, a
+validation error gives 502 `retrieval/invalid-query`, and a timeout gives 504 `retrieval/timeout`. `QueryApiApi5xxAlarm` fires.
 
 Probe: no safe trigger.
 
@@ -1105,8 +1108,8 @@ narrowly until a live check.
 
 **Q7.16. The embedding or `QueryVectors` fails.** The question embedding (`InvokeModel` on `EMBEDDING_MODEL_ARN`) or
 `QueryVectors` fails for another reason. The error goes through `toRetrievalError`, and a missing index
-(`NotFoundException`) is `retrieval/permanent`. Users get 502 `retrieval/backend-unavailable` or
-`retrieval/permanent`. `QueryApiApi5xxAlarm` fires, and `ObservabilityPermanentRetrievalErrorsAlarm` fires on a
+(`NotFoundException`) is `retrieval/permanent`. Users get 502 `retrieval/backend-unavailable`,
+`retrieval/permanent` or `retrieval/invalid-query` (a validation error), or 504 `retrieval/timeout`. `QueryApiApi5xxAlarm` fires, and `ObservabilityPermanentRetrievalErrorsAlarm` fires on a
 permanent error.
 
 Probe: no safe trigger. Rollback: redeploy the previous commit. Gap (code, Medium): if the `s3vectors:QueryVectors`
@@ -1116,7 +1119,7 @@ wiring test pins the grant on the default path. See [Where it runs](system-map.m
 **Q7.17. The conversation store or the follow-up rewrite fails.** The `ConversationTable` read or write fails, or the
 follow-up rewrite fails. None of them stops the answer:
 
-- A failed read starts a new session, with a step in the audit record.
+- A failed read starts a new session.
 - A failed rewrite searches with the original question.
 - A failed save still serves the answer, but the next follow-up lacks this turn.
 
@@ -1150,7 +1153,7 @@ Where it lives:
 | Q7.5 | `toDraft` in `converse-generation.ts` |
 | Q7.6 | `toDraft` in `converse-generation.ts`; `GUARDRAIL_BLOCK_TEXT` (the block text) and `REFUSAL_TEXT`; `INPUT_CONTENT_FILTERS` and `PROMPT_ATTACK_STRENGTH` in `query-guardrails.ts`; `converse-generation.test.ts`, `answer-policy.test.ts` |
 | Q7.7 | `createProductionApp` in `compose.ts`; `tests/architecture/env-contract.architecture.test.ts` |
-| Q7.8 | `parseCitationMarkers`; D-209 (a bracketed number glued to a word is text); `converse-generation.test.ts` |
+| Q7.8 | `parseCitationMarkers`; D-209 (a bracketed number glued to a word that names no passage is text); `converse-generation.test.ts` |
 | Q7.9, Q7.10 | `converse-generation.test.ts` |
 | Q7.15 | `hybridRetriever` and `isTextFieldNotReady` in `hybrid-retrieval.ts`; the `QueryVectors` [API reference](https://docs.aws.amazon.com/AmazonS3/latest/API/API_S3VectorBuckets_QueryVectors.html) |
 | Q7.16 | `toRetrievalError` in `retrieval-error-map.ts`; `hybrid-retrieval.test.ts`, `hybrid-retrieval-wiring.test.ts` |
@@ -1161,8 +1164,8 @@ Where it lives:
 ### Q8. Answer policy (`src/modules/answering/answer-policy.ts`)
 
 **Q8.1. The guardrail has no grounding filter.** The guardrail returns no GROUNDING filter: the id or version is
-wrong, or the filter is off. `GuardrailsGrounding.check` returns an error, so the request is refused. Every answer gets
-502 `grounding/backend-unavailable`. `QueryApiApi5xxAlarm` fires.
+wrong, or the filter is off. `GuardrailsGrounding.check` returns an error, so the request is refused. Every answer that gets past an intervention check gets
+502 `grounding/backend-unavailable`: a `GUARDRAIL_INTERVENED` response is refused as not grounded before the filter check. `QueryApiApi5xxAlarm` fires.
 
 Probe: no safe trigger.
 
@@ -1184,14 +1187,14 @@ whose intent is in the tail can be refused. The refusal carries the step `ground
 
 Probe: R9 with a 3,000-character question. Gap: accepted.
 
-**Q8.5. The Non-answer check fails.** The answer continues unchecked, and an unclear verdict reads as answered. The
-answer carries a `non-answer-check/backend-unavailable` step. The audit record keeps `steps` on answers too. So a
+**Q8.5. The Non-answer check fails.** A failed judge call lets the answer continue unchecked, with a `non-answer-check/backend-unavailable` step. A successful but
+unclear verdict reads as answered and creates no such step. The audit record keeps `steps` on answers too. So a
 grounded non-answer can reach the user. Only the step in the audit record shows it, and no alarm fires.
 
 Probe: no safe trigger. Gap: Rule 5.
 
-**Q8.6. The grounding threshold 0.7 is not calibrated.** The value is the `groundingThreshold` default in the query
-settings and in the production deployment file. The result can be wrong refusals or wrong answers.
+**Q8.6. The grounding threshold is not calibrated.** The value is 0.7 as the `groundingThreshold` default in the query
+settings, and 0.6 in the production deployment file (`deployment/production.json`). The result can be wrong refusals or wrong answers.
 `ObservabilityRefusalRateAlarm` can fire (see O3).
 
 Probe: run the Evaluation set through `/query`. Gap (design, Medium): the real-corpus Evaluation set.
@@ -1205,7 +1208,7 @@ Where it lives:
 | Q8.3 | `GUARD_CONTENT_MAX_CHARS` and `clamp` in `guardrails-grounding.ts`; `guardrails-grounding.test.ts` |
 | Q8.4 | `QUERY_MAX_CHARS` in `guardrails-grounding.ts` |
 | Q8.5 | `AnswerPolicy.finalise` in `answer-policy.ts`; `NO_ANSWER` verdict in `src/implementations/bedrock/bedrock-non-answer-check.ts`; `answer-policy.test.ts`, `handler.test.ts` |
-| Q8.6 | `groundingThreshold` in `contracts/query-settings.ts` and `deployment/production.json`; ADR-0008; `DEPLOYER.md` section 5, check 8; D-226 |
+| Q8.6 | `groundingThreshold` (default 0.7) in `contracts/query-settings.ts` and (0.6) in `deployment/production.json`; ADR-0008; `DEPLOYER.md` section 5, check 8; D-226 |
 
 ### Q9. Audit (`src/implementations/cloudwatch/cloudwatch-audit-log.ts`)
 
@@ -1354,7 +1357,7 @@ and refuses to write the review.
 Probe: `aws ce list-cost-allocation-tags --tag-keys project --region us-east-1`. Gap (design, Medium): ticket 02
 (`ready-for-human`).
 
-**C2. The monthly budget reaches 100 % ACTUAL.** The Budget watcher sets the Spend stop. The item has no TTL. It
+**C2. The monthly budget exceeds 100 % ACTUAL.** The Budget watcher sets the Spend stop. The item has no TTL. It
 stays across the month boundary until a person clears it. Every user gets 429 `cost/spend-stop`.
 `CostControlSpendStopSetAlarm` fires.
 
@@ -1448,7 +1451,7 @@ employees cannot read it. Its restricted text then reaches every User. Nothing d
 Probe: restrict a test page for a group but not for the service account, run R5, and ask about it. Gap (design,
 Medium): a process control on the service account's access.
 
-**S6. `POST /feedback` accepts any `traceId` and any verdict without auth.** Spam can poison the Feedback that
+**S6. In mode `none`, `POST /feedback` takes any valid `traceId` and verdict without auth.** A valid request has a nonblank `traceId` of up to 256 characters and a verdict of `up` or `down`; a made-up `traceId` passes. In mode `secret-header`, the edge also needs the shared secret. Spam can poison the Feedback that
 Evaluation set cases come from. Each thumbs-down also sends 1 email with no cap, so spam can fill the ops mailbox
 (accepted risk). Nothing detects it.
 
@@ -1472,8 +1475,8 @@ message validation.
 
 Probe: R3 with a wrong `TopicArn`: the Budget watcher declines.
 
-**S10. In mode `none`, a session id is a bearer key.** The API returns the raw session id (a random UUID), and it
-continues any id it gets. The identity header `x-rag-user` can be forged, so there is no binding. Whoever learns a
+**S10. In mode `none`, a session id is a bearer key.** The API returns the raw session id (a random UUID), and
+`Conversation.open` continues an id that has a valid format and stored, unexpired turns; any other id starts a new session. So anyone who holds an existing valid session id can continue it. The identity header `x-rag-user` can be forged, so there is no binding. Whoever learns a
 session id can continue that conversation and read its answers. Those answers come from the same corpus that mode
 `none` already exposes (S1). Nothing detects it.
 
