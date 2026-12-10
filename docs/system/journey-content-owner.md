@@ -5,6 +5,8 @@ The Owner receives sync alerts. The system does not notify the Content owner whe
 
 ## How a change reaches answers
 
+A page reaches answers in 2 stages. First, the Owner chooses which project or space we import, and the Deployer configures and deploys it. Then the Content owner saves pages as usual, and a scheduled sync copies each change. The change reaches answers when the Knowledge Base indexing job succeeds.
+
 
 <div role="region" aria-label="IndexSource indexes content and records the last complete sync. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
   <a href="../assets/slides/sync-path-2.png"><img src="../assets/slides/sync-path-2.png" alt="IndexSource indexes content and records the last complete sync" style="width: 1200px; max-width: none;"></a>
@@ -26,12 +28,10 @@ flowchart LR
 3. The Content owner saves a Markdown file in GitLab or a page in Confluence.
 4. The next scheduled sync reads changed content. There is no webhook. GitLab and Confluence sync as 2 separate runs, so 1 source never waits for the other.
 5. When a source has imported, it sends 1 index request. A Knowledge Base ingestion job then indexes the content.
-   The Knowledge Base runs 1 job at a time, so the 2 sources index one after the other. A successful job makes the change available to answers.
 
-The sync starts at 03:00 and 12:00 UTC. The longest schedule gap is 15 hours.
-The system assumes a healthy run takes up to 4 hours. Together, these give a **19-hour healthy-run estimate**.
-This is not a deadline. A skipped run, a failure, a first import, or a longer indexing job can extend the wait.
-The first import of about 960 projects takes longer. The duration is not measured, and indexing adds more time.
+The Knowledge Base runs 1 job at a time, so the 2 sources index one after the other. A successful job makes the change available to answers.
+
+Because the sync has no webhook, the wait between a save and an answer depends on the schedule. The sync starts at 03:00 and 12:00 UTC, so the longest gap between 2 starts is 15 hours. We assume a healthy run takes up to 4 hours. Together these give a **19-hour healthy-run estimate**. This is not a deadline: a skipped run, a failure, a first import or a longer indexing job can extend the wait. The first import of about 960 projects takes longer still. We have not measured its duration, and indexing adds more time.
 
 Source: [sync timing](architecture.md#the-ingestion-path-end-to-end) and [deployer guide](../deployer-guide.md).
 
@@ -39,37 +39,44 @@ Source: [sync timing](architecture.md#the-ingestion-path-end-to-end) and [deploy
 
 - **Changed:** the sync writes a new copy when the content changes. Answers use the new content after indexing.
 - **Deleted or renamed:** the importer marks the old page removed. Its vectors remain until a Knowledge Base job completes.
-- **Deprecated:** GitLab front matter can contain `deprecated: true` or `status: deprecated`. Confluence uses the `deprecated` label.
-  The default retrieval setting excludes a deprecated page after its updated metadata is indexed.
-- **Identifiers:** GitLab authors can add identifiers in front matter, for example `identifiers: service-repo:payments-api`.
-  The metadata file keeps them for evaluation drafting. Answers do not use them: hybrid search finds an identifier in the page text (ADR-0024).
+- **Deprecated:** an author marks a page deprecated in its front matter (GitLab) or with a label (Confluence). The default retrieval setting excludes a deprecated page after its updated metadata is indexed.
+- **Identifiers:** GitLab authors can add identifiers to the front matter. The metadata file keeps them for evaluation drafting. Answers do not use them, because hybrid search already finds an identifier in the page text.
 
 ## When a sync cannot update a page
 
+A sync can fail for one page, for one project or space, or for the whole indexing job. The cases differ in what stays in the index and in how the Owner is told.
+
 - **A page cannot be read temporarily:** the old copy stays. The import is incomplete and the last complete sync does not advance.
-- **A page is held back:** a page with invalid UTF-8, metadata over the cap, or a read that failed in 3 runs is held back. The importer reads it again on every import.
-  The old copy stays, but its metadata is marked deprecated, so answers leave it out.
-  The importer retries the page after its source version changes. The index reports a partial update, and the Owner receives an alarm.
-- **A project or space cannot be listed:** its old content remains. Answers can still use that content.
-  The index reports a partial update and the Owner receives an alarm. If every project or space is unreadable, the import fails and the Owner receives an email.
+- **A page is held back:** the page has invalid UTF-8, metadata over the cap, or a read that failed in 3 runs.
+  - The old copy stays, but its metadata is marked deprecated, so answers leave it out.
+  - The importer reads the page again on every import and retries it after its source version changes.
+  - The index reports a partial update, and the Owner receives an alarm.
+- **A project or space cannot be listed:** its old content remains, and answers can still use it. The index reports a partial update and the Owner receives an alarm. If every project or space is unreadable, the import fails and the Owner receives an email.
 - **The indexing job fails:** the last complete sync does not advance. The Owner receives a failure alert.
 - **Another run owns the source:** that source is skipped and waits for a later sync. The other source is not affected.
 
-After about 22 hours without a new complete sync, a freshness alarm alerts the Owner. After 48 hours, the default setting warns readers that the docs can be out of date.
-An old or partial index does not stop answers. See [failure modes](failure-modes.md) and the [Runbook](../RUNBOOK.md#content-pause-blocks-every-answer).
+Staleness has 2 signals. After about 22 hours without a new complete sync, a freshness alarm alerts the Owner. After 48 hours, the default setting warns readers that the docs can be out of date. An old or partial index does not stop answers. See [failure modes](failure-modes.md) and the [Runbook](../RUNBOOK.md#content-pause-blocks-every-answer).
 
 ## Content that must disappear now
 
-Tell the Owner immediately. Deleting a source page alone does not remove its indexed vectors at once.
+Deleting a source page alone does not remove its indexed vectors at once, so urgent removal needs the Owner and a deliberate procedure. Tell the Owner immediately.
 
 1. The Owner sets the Content pause. It blocks new answers while the removal is in progress.
 2. For a project or space, the Deployer removes it from the source list and deploys. For 1 file, delete it at the source.
 3. Follow the [urgent removal procedure](../RUNBOOK.md#withdrawn-content) to remove stored objects when required and start a sync.
-4. The Owner confirms the Knowledge Base job completed. The Owner checks the stored objects, an identifier query,
-   and a question about the withdrawn text.
+4. The Owner confirms the Knowledge Base job completed. The Owner checks the stored objects, an identifier query, and a question about the withdrawn text.
 5. The Owner resumes answering only after the required checks pass. If a check fails, keep the pause on.
 
-The pause does not retract answers already delivered. A request that is already running can still finish.
+The pause does not retract answers already delivered, and a request that is already running can still finish.
+
+## Where it lives
+
+| What | Exact name |
+|--|--|
+| GitLab deprecation marker | front matter `deprecated: true` or `status: deprecated` |
+| Confluence deprecation marker | the `deprecated` label |
+| Identifier example | front matter `identifiers: service-repo:payments-api` |
+| Why answers ignore identifiers | ADR-0024 |
 
 ## Related pages
 

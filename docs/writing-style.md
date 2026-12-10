@@ -6,7 +6,7 @@ from the ADRs of the Next e-commerce wiki, which the owner chose as the model (D
 
 ## Sentences
 
-- Use the active voice.
+- Use the active voice and the team voice ("we").
 - State facts and decisions in the present tense: "Ingestion runs on Node.js", not "Ingestion will run
   on Node.js". Use the past tense only for events, such as a release or a test result.
 - Say literally what happens. Do not use idioms or metaphors, such as "ships", "gate" for a check,
@@ -18,12 +18,28 @@ from the ADRs of the Next e-commerce wiki, which the owner chose as the model (D
 - Define each technical term in 1 short sentence the first time it appears on the page.
 - There is no sentence-length limit.
 
+## Flow
+
+Write for a reader who follows the argument from start to end, the way the Next e-commerce wiki pages read.
+
+- Write in the team voice: "We run ingestion twice a day", "We chose S3 Vectors because ...".
+- Carry the argument with connectors: "Then", "Additionally", "Although", "Therefore", "In order to",
+  "As a result". Each sentence follows from the one before it.
+- Mix sentence length. Context and explanation use long sentences that hold a cause and its effect
+  together. Decisions, rules and bullets are short.
+- Open each section with what it is for, in 1 sentence, before the detail.
+- Do not put file paths, setting names, decision ids, ADR numbers or test names in the middle of a
+  sentence. They break the reading. Explain in plain words first. Then, after the argument, list the
+  exact names in a short table or list, or give 1 link at the end of the section.
+- Do not write dense sentences that pack several facts with parentheses and semicolons. Split them, or
+  move the facts into a table.
+
 ## Pages
 
 - Explain the point on the page itself. A reader must not need to open another page to follow the
   argument.
-- Keep cross-references few. Do not pack a line with ADR numbers, decision ids and links. 1 link to
-  the page that holds the detail is enough.
+- Keep cross-references few, and keep them out of the prose (see Flow). 1 link to the page that holds
+  the detail is enough.
 - Write steps as a numbered list and options as a bulleted list.
 - Put code terms, paths, settings and commands in backticks, exactly as they appear in the code.
 - Do not cite commit ids. Git holds the history of a change.
