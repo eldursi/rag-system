@@ -33,8 +33,8 @@
 set -euo pipefail
 
 REGION="${REGION:-eu-west-1}"
-# DEPLOY_STACKS picks the stacks for a dependency-ordered change, for example the 3-table cutover
-# (docs/dynamodb-cutover.md): DEPLOY_STACKS=RagRetrievalStack ... --exclusively.
+# DEPLOY_STACKS picks the stacks to deploy, for example 1 stack only:
+# DEPLOY_STACKS=RagRetrievalStack ... --exclusively.
 STACKS="${DEPLOY_STACKS:-RagIngestionStack RagRetrievalStack}"
 # The dev default generation profile: the 1 typed model id, an accepted exception to rule 2.
 DEFAULT_MODEL_PROFILE_ID="eu.anthropic.claude-haiku-4-5-20251001-v1:0"

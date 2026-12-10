@@ -7,7 +7,7 @@ date: 2024-07-10
 
 A fictional internal knowledge base used as a **sample corpus** for the RAG system: realistic,
 employee-readable docs (the kind GitLab/Confluence would hold) for ingestion tests, the Evaluation set,
-and seeding a Knowledge Base data source in dev. The bake-off is closed. All content here is invented.
+and seeding a Knowledge Base data source in dev. All content here is invented.
 
 ## How this maps to the system
 - Files use the GitLab-ingestion **front-matter contract**: a leading `---` fence with `title:` and
@@ -16,7 +16,7 @@ and seeding a Knowledge Base data source in dev. The bake-off is closed. All con
   declares a `date:`. Each page has a committed `.metadata.json` metadata file next to it; set its
   `modified_at` to the Unix time in seconds of the page `date:` (00:00 UTC) when you edit a page.
 - Each identifier is declared by **exactly one** doc. The identifiers feed Evaluation set drafting; there is
-  no exact lookup (ADR-0024).
+  no exact lookup.
 
 ## Contents
 - `runbooks/` - operational procedures (deploy/rollback, incident response).

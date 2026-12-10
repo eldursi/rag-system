@@ -3,7 +3,7 @@
 //
 // The bucket is PRIVATE (no public access); only CloudFront (via OAC) can read it - the AWS-recommended
 // shape (no legacy public-bucket website hosting). Assets are uploaded by BucketDeployment from a
-// pre-built directory (mkdocs `site/`), and the CloudFront cache is invalidated
+// pre-built directory (the zensical `site/`), and the CloudFront cache is invalidated
 // on deploy.
 import { RemovalPolicy, CfnOutput } from 'aws-cdk-lib';
 import { Bucket, BlockPublicAccess, BucketEncryption } from 'aws-cdk-lib/aws-s3';

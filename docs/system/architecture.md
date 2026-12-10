@@ -212,7 +212,7 @@ the transient-error test.
 
 `sources/` holds the HTTP clients on the built-in `fetch`, 1 for each source plus a shared helper.
 
-`handlers/` holds the 6 Lambda entry points, and each file wires dependencies and nothing else:
+`handlers/` holds the 6 Lambda entry points, and each file wires dependencies and nothing else. The cleanup entry point deploys once per source, so a setup with 2 sources runs 7 Lambdas:
 
 - The 2 importers, 1 per source, both run the same import runner, and a config file reads the environment.
 - The cleanup step is the one that ImportSource calls after the projects and spaces.

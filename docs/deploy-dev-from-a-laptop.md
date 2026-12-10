@@ -49,7 +49,7 @@ A deploy without the source settings, for example, deletes the 2 sync machines (
    deploy deletes the alert subscription.
 
 3. Write down your settings once, as a zsh array. Use the values that the account had at its last deploy.
-   Pick 1 of the 3 variants. Each sets `groundingThreshold=0.6`: dev and production run 0.6.
+   Pick 1 of the 3 variants. Each sets `groundingThreshold=0.6`, the production value; without it, the stack uses the default 0.7.
 
    **Mock sources.** The mock replaces GitLab and Confluence with 2 small fake sources. It needs no token and no
    `confluenceBaseUrl`. The allowlist must name the mock project and space. The mock cannot combine with
@@ -57,8 +57,8 @@ A deploy without the source settings, for example, deletes the 2 sync machines (
 
    ```bash
    CTX=(
-     --context anomalyMonitorArn=$(aws ce get-anomaly-monitors \
-       --query "AnomalyMonitors[?MonitorType=='DIMENSIONAL'].MonitorArn | [0]" --output text)
+     --context anomalyMonitorArn=$(aws ce get-anomaly-monitors --region us-east-1 \
+       --query "AnomalyMonitors[?MonitorType=='DIMENSIONAL' && MonitorDimension=='SERVICE'].MonitorArn | [0]" --output text)
      --context groundingThreshold=0.6
      --context sourceMock=true
      --context gitlabProjects=meridian/handbook
@@ -74,8 +74,8 @@ A deploy without the source settings, for example, deletes the 2 sync machines (
 
    ```bash
    CTX=(
-     --context anomalyMonitorArn=$(aws ce get-anomaly-monitors \
-       --query "AnomalyMonitors[?MonitorType=='DIMENSIONAL'].MonitorArn | [0]" --output text)
+     --context anomalyMonitorArn=$(aws ce get-anomaly-monitors --region us-east-1 \
+       --query "AnomalyMonitors[?MonitorType=='DIMENSIONAL' && MonitorDimension=='SERVICE'].MonitorArn | [0]" --output text)
      --context groundingThreshold=0.6
      --context gitlabProjects=<group/project,group/project>      # leave out if no GitLab source
      --context confluenceSpaces=<KEY,KEY>                        # leave out if no Confluence source
@@ -171,8 +171,8 @@ A deploy with the anomaly monitor only destroys the 2 sync machines.
 
 ```bash
 CTX=(
-  --context anomalyMonitorArn=$(aws ce get-anomaly-monitors \
-    --query "AnomalyMonitors[?MonitorType=='DIMENSIONAL'].MonitorArn | [0]" --output text)
+  --context anomalyMonitorArn=$(aws ce get-anomaly-monitors --region us-east-1 \
+    --query "AnomalyMonitors[?MonitorType=='DIMENSIONAL' && MonitorDimension=='SERVICE'].MonitorArn | [0]" --output text)
   --context groundingThreshold=0.6
 )
 ./scripts/deploy-dev.sh $CTX
@@ -746,6 +746,7 @@ Anyone with the URL can ask (no sign-in), the same as the API URL today. A produ
 The optional stack `RagDocsStack` exists only when the explicit flag `docsStack=true` is set, never
 because a build folder exists, so a plain `cdk synth` is unaffected. It serves a private S3 bucket through
 CloudFront Origin Access Control. There is no hosted chat UI: the chat runs only inside Backstage.
+The docs site deploys to dev only: the production deploy accepts only `RagIngestionStack` and `RagRetrievalStack`.
 
 1. Build the site into `site/`. With the flag set and no `site/` folder, synth fails.
 

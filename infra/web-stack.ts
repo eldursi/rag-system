@@ -11,7 +11,7 @@ import { ENV } from './config.js';
 import { assertEuWest1 } from './region.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-export const DOCS_SITE_PATH = join(HERE, '..', 'site'); // MkDocs build output (`mkdocs build`)
+export const DOCS_SITE_PATH = join(HERE, '..', 'site'); // zensical build output (`zensical build`)
 
 interface StaticStackProps extends StackProps {
   readonly sourcePath: string;
@@ -29,7 +29,7 @@ class StaticSiteStack extends Stack {
   }
 }
 
-// Publish the MkDocs site (multi-page HTML). Build it first: `mkdocs build`.
+// Publish the documentation site (multi-page HTML). Build it first: `zensical build`.
 export function buildDocsStack(app: App, isProd: boolean): StaticSiteStack {
   return new StaticSiteStack(app, 'RagDocsStack', {
     env: ENV,

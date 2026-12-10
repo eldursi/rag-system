@@ -250,12 +250,20 @@ graph LR
     implementations --> CORE
 ```
 
-**Part 4 of 4 - the query Lambda's wiring file names the implementations.**
+**Part 4 of 4 - the query Lambda's wiring file names the implementations.** `compose.ts` also builds `createFakeRouter` from 4 fakes, which only the tests call.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 graph LR
     CMP["compose.ts - createProductionApp"]
+    CFK["compose.ts - createFakeRouter, tests only"]
+
+    subgraph fakes["Fakes - src/implementations/fake, no AWS"]
+        F1["fake-answer-generation.ts"]
+        F2["fake-cost-guard.ts"]
+        F3["fake-grounding.ts"]
+        F4["fake-freshness-check.ts"]
+    end
 
     subgraph implementations["Implementations - src/implementations, AWS confined here"]
         A0["bedrock/converse-generation.ts - the 1 answer path - retriever, optional Rerank, Converse with the guardrail"]
@@ -280,6 +288,10 @@ graph LR
     CMP --> A8
     CMP --> A9
     CMP --> ASEC
+    CFK --> F1
+    CFK --> F2
+    CFK --> F3
+    CFK --> F4
 ```
 
 ---
@@ -1228,7 +1240,7 @@ the other resources are native, with 3 exceptions:
 flowchart TD
     CTX[CDK context: modelArn, nonAnswerCheckModelArn,<br/>apiProtection none or secret-header,<br/>indexWarnAfterHours,<br/>rerankerModelArn,<br/>guardrailTier, embeddingModelArn] --> SYN{cdk synth}
     ENVC[contracts/query-settings.ts<br/>every QueryFn setting] --> SYN
-    SYN -->|assertEuModelArn -<br/>eu. only| STACKS[2 stacks: RagIngestionStack,<br/>RagRetrievalStack]
+    SYN -->|assertEuModelArn -<br/>eu. only| STACKS[2 stacks: RagIngestionStack,<br/>RagRetrievalStack<br/>+ RagDocsStack only with<br/>docsStack=true, dev only]
     SYN -->|unknown apiProtection<br/>or guardrailTier,<br/>env var not in the contract,<br/>sourceImport concurrency over 40,<br/>syncSchedulesEnabled with sourceMock| STOP[synth fails]
     STACKS --> NATIVE[S3 Vectors KB, Lambda, API GW, DynamoDB,<br/>Step Functions, Guardrail - native CDK]
     PRE[deploy-dev.sh --checks /<br/>pnpm run deploy:review] --> RES{checkModelRegion<br/>GetInferenceProfile destinations}

@@ -1,7 +1,7 @@
 # Confluence sample pages (dev only)
 
 10 invented Confluence pages for the fictional Meridian company, in 2 spaces (`ENG`, `OPS`). They test how
-the Bedrock default parser reads Confluence `export_view` HTML (D-126) before any real space is synced.
+the Bedrock default parser reads Confluence `export_view` HTML before any real space is synced.
 
 The page bodies are hand-written in the style of `export_view`. They were not captured from a live
 Confluence site, so they prove our pipeline and Bedrock's parsing, not Confluence's exact output.
@@ -11,19 +11,12 @@ Confluence site, so they prove our pipeline and Bedrock's parsing, not Confluenc
 - `pages.json`: the page list (space, id, title, version, date, `deprecated` label) and the Confluence
   feature each page tests.
 - `bodies/<id>.html`: the page body, as `body.export_view.value` would hold it.
-- `corpus/<SPACE>/<id>.html` and `.html.metadata.json`: generated. Do not edit them by hand.
+- `corpus/<SPACE>/<id>.html` and `.html.metadata.json`: the objects a real sync would write for each page.
+  They are plain fixtures with no generator: an edit in `bodies/` does not reach `corpus/` by itself.
 
-## Regenerate
+## Tests
 
-`scripts/gen-confluence-samples.ts` runs each page through the real importer: `readPage`, the adapter
-and the engine. So the files in `corpus/` are the bytes a real sync writes.
-
-```bash
-pnpm run gen:confluence-samples             # rewrite corpus/
-pnpm run gen:confluence-samples --check     # exit 1 when corpus/ is stale
-```
-
-`ingestion/tests/confluence-samples.test.ts` fails when `corpus/` differs from what the generator writes, or a page loses its feature.
+`ingestion/tests/metadata-size-budget.test.ts` checks that every metadata file in `corpus/` fits the metadata budget.
 `tests/evaluation-set-corpus.test.ts` checks the Confluence cases in `eval/evaluation_set.json` (ids `c1` to
 `c13`, `r3`) against these pages.
 
@@ -37,6 +30,6 @@ Load these pages by hand:
 2. Start 1 ingestion job on the Confluence data source:
    `aws bedrock-agent start-ingestion-job --knowledge-base-id <kb id> --data-source-id <confluence data source id> --region eu-west-1`
 
-Remove them before you configure a real Confluence space in dev. The exporter does not track these
-keys in its sync state, so it never puts a removal marker on them:
+Remove them before you configure a real Confluence space in dev. No state file lists these keys, and a sync
+removes only what a state file lists, so no sync ever removes them:
 `aws s3 rm s3://<corpus bucket>/confluence/ --recursive --exclude "*" --include "ENG/98*" --include "OPS/99*"`

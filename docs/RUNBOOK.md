@@ -861,12 +861,12 @@ exists. The SNS and SQS steps have no `TimeoutSeconds` of their own.
 |---|---|---|---|
 | `RequestRejected` | The index request does not have the 5 valid keys, or names an unknown source. Nothing was written. | Untouched | Fix the sender; replay with a valid request. |
 | `LockLost` | Another owner holds the source, or the lock is free. A newer import, a 2nd run for the same import, or an import that released after a failed send. | Untouched | Nothing: the next import covers this content. |
-| `startRejected` | Bedrock refused the start (4xx, throttling) after 3 tries, and no job of this source is active. | Released | Read the IndexSource execution history; fix the permission or data source, then start ImportSource. |
+| `startRejected` | Bedrock refused the start, and no job of this source is active. A throttling, conflict or quota refusal fails after 3 retries 300 s apart; any other refusal, such as a missing permission, fails at once. | Released | Read the IndexSource execution history; fix the permission or data source, then start ImportSource. |
 | `jobFailed` | The job ended `FAILED` or `STOPPED`. The last complete sync did not move. | Released | `aws bedrock-agent get-ingestion-job` for the failure reasons. |
 | `documentsFailed` | The job ended `COMPLETE` with failed documents. The last complete sync did not move. | Released | `aws bedrock-agent get-ingestion-job` for the failure reasons; fix the document at the source. |
 | `uncertainStart`, `unreadableStatus`, `activeJob` or `inspectionFailed` | The job outcome is unknown. | **Kept** for the next schedule | Nothing at once. The next schedule reads Bedrock once: an active job skips; no active job recovers the lock. |
 | A DynamoDB error from `RecordIndexJob` | The job started, but its id was not written on the lock. | **Kept** | Nothing at once. The next schedule lists the active jobs of that source and recovers the lock when none runs. |
-| A Lambda error from `FinaliseResult` | The final step failed after 3 tries. | **Kept** | Read the FinaliseResult Lambda log (`IndexSourceFinaliseFn`). The next schedule recovers the lock as above. |
+| A Lambda error from `FinaliseResult` | The final step failed after 3 retries. | **Kept** | Read the FinaliseResult Lambda log (`IndexSourceFinaliseFn`). The next schedule recovers the lock as above. |
 
 **Reset 1 scope.** We reset a scope after a `StateCorruptError` or a repeated `CorpusWriteRefused`. A scope is 1 project or 1 space, and it has a state file and documents.
 A reset deletes both, so the next run imports the scope from nothing and

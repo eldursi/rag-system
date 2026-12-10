@@ -158,7 +158,7 @@ flowchart TD
   L --> F["Freshness check (DynamoDB)<br/>Content pause"]
   F --> C["Cost guard (DynamoDB)<br/>daily question cap<br/>Spend stop"]
   C --> R["Embedding, S3 Vectors QueryVectors, Converse"]
-  R --> M["Claude Haiku 4.5 (eu. profile)<br/>5,000,000 tokens/min<br/>10,000 calls/min"]
+  R --> M["Generation model (context modelArn)<br/>dev default Claude Haiku 4.5:<br/>5,000,000 tokens/min<br/>10,000 calls/min"]
   M --> Q["Grounding check (ApplyGuardrail)<br/>106 text units/s"]
   Q --> A["Answer or refusal"]
 ```
@@ -173,7 +173,7 @@ The monthly budget is not a step in the request. It acts later: at 100 % it sets
 | Query Lambda | 20 slots, 25 s, 4,000 characters | `QUERY_RESERVED_CONCURRENCY`, `queryTimeout` (`query-api-construct.ts`); `MAX_QUERY_CHARS` (`src/modules/serving/handler.ts`) |
 | Cost guard | `dailyCap` a UTC day; the guard also reads the Spend stop; values: `DEPLOYER.md`, "The file, filled" | `deployment/production.json` |
 | AWS Budgets | `monthlyBudgetUsd` a month; AWS Budgets enforces it, and 100% of actual spend trips the Spend stop | `infra/constructs/cost-control-construct.ts`; `deployment/production.json` |
-| Haiku 4.5, grounding | 5,000,000 TPM and 10,000 RPM; 106 text units/s | AWS quotas, read live ([scalability review](../research/scalability-review-2026-11-25.md) rows KB-4, KB-11) |
+| Generation model, grounding | The dev default, Claude Haiku 4.5: 5,000,000 TPM and 10,000 RPM. Another `modelArn` has its own quotas; read them in Service Quotas before the deploy. Grounding: 106 text units/s | AWS quotas, read live ([scalability review](../research/scalability-review-2026-11-25.md) rows KB-4, KB-11) |
 | Embedding and `QueryVectors` | Titan Text Embeddings V2 on-demand: 6,000 requests and 300,000 tokens a minute, not adjustable (live dev Service Quotas `L-26C560CE`, `L-DE641971`). `QueryVectors`: "hundreds" of requests/s per index, no fixed number ([S3 Vectors best practices](https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-best-practices.html)) | The only answer path calls both on every question |
 
 
