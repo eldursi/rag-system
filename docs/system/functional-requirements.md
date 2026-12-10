@@ -15,7 +15,7 @@ Each requirement has a stable ID, 1 sentence that says what the system must do, 
 
 A status has no qualifier. A limit or a missing proof goes in the evidence column.
 
-We deploy 1 engine, the S3 Vectors engine, and we run it as an ingestion stack and a retrieval stack. Where a document and the code differ, this page follows the code and the decision log. A gap in the numbering is a requirement that does not apply, so the IDs stay stable. Where a live record exists, the evidence column links it. Finally, this page links to the page that owns a design instead of repeating it.
+We deploy 1 engine, the S3 Vectors engine, and we run it as an ingestion stack and a retrieval stack. Where a document and the code differ, this page follows the code and the decision log. A gap in the numbering is a requirement that does not apply. The IDs are stable. Where a live record exists, the evidence column links it. Finally, this page links to the page that owns a design instead of repeating it.
 
 | Topic | Where it lives |
 |---|---|
@@ -66,7 +66,7 @@ The Bedrock Knowledge Base does the parsing, chunking and embedding, and an S3 V
 
 ## 3. Retrieval and routing (`FR-RET`)
 
-A question first passes the cost guard, then retrieval, then generation. Three requirements are retired with the exact lookup, and their rows stay so that the numbering stays stable.
+A question first passes the cost guard, then retrieval, then generation. Three requirements are retired with the exact lookup.
 
 | ID | Status | Requirement | How we meet it | Evidence and where it lives |
 |---|---|---|---|---|
@@ -83,7 +83,7 @@ A question first passes the cost guard, then retrieval, then generation. Three r
 
 ## 4. Answering, grounding and the API contract (`FR-ANS`)
 
-Every answer ends in 1 gate. The gate checks grounding, resolves citations and refuses when it cannot ground the answer, so a user gets a refusal, never a guess or a block page. The same section sets the shape of every API response and the limits on a request.
+Every answer ends in 1 gate. The gate checks grounding, resolves citations and refuses when it cannot ground the answer. The same section sets the shape of every API response and the limits on a request.
 
 | ID | Status | Requirement | How we meet it | Evidence and where it lives |
 |---|---|---|---|---|
@@ -94,7 +94,7 @@ Every answer ends in 1 gate. The gate checks grounding, resolves citations and r
 | **FR-ANS-05** | `Implemented` | The system must return only citations that resolve to a retrieved passage, show 1 number per source, and refuse when no citation resolves (invariant C1). | We drop a citation that has no matching passage. Citations from the same source share 1 number, and when a passage has no source URI, the same title and text share 1 number. We write each number into the answer text as a marker. | `resolveCitations` in `answer-policy.ts` drops a citation whose `passageRef` has no passage; `sourceUri`; `addMarkers` writes ` [n]` (D-264); `answer-policy.test.ts`, `src/modules/serving/handler.test.ts`; [domain model](../04_domain_model.md) (C1). |
 | **FR-ANS-06** | `Implemented` | The system must return a response v2 envelope on every `/query` response: `latencyMs` and `traceId`, plus `contextUsagePercent` and `index: { updatedAt, stale, partial }` on answers. | The handler builds the envelope for every response. | `src/modules/serving/handler.ts`; `handler.test.ts`, `scripts/quick-check.mjs`. |
 | **FR-ANS-07** | `Implemented` | The system must map every typed domain error to an HTTP status and never throw across a module boundary. | A cost error gives 429, a Content pause gives 503, a backend error gives 502 and a timeout gives 504. The API entry returns 400 for invalid input. | `statusForError` and `assertNever` in `handler.ts`; `src/core/result/result.ts`; `tests/architecture/no-aws-in-core.architecture.test.ts`. |
-| **FR-ANS-08** | `Implemented` | The system must validate and bound the request at the API entry: a JSON object with non-empty `text` of at most 4000 characters. | The API entry checks the request before the router sees it. The grounding check sees at most the first 1,000 characters. | `src/implementations/serving/lambda-handler.ts`; `QUERY_MAX_CHARS` in `guardrails-grounding.ts`; `src/implementations/serving/lambda-handler.test.ts`. |
+| **FR-ANS-08** | `Implemented` | The system must validate and bound the request at the API entry: a JSON object with non-empty `text` of at most 4000 characters. | The API entry checks the request. The grounding check sees at most the first 1,000 characters. | `src/implementations/serving/lambda-handler.ts`; `QUERY_MAX_CHARS` in `guardrails-grounding.ts`; `src/implementations/serving/lambda-handler.test.ts`. |
 | **FR-ANS-09** | `Partial` | The system must answer multi-turn follow-ups with the earlier turns as context. | A follow-up sends a session id. We read the last 6 turns from the conversation table and rewrite the question into a standalone one for retrieval. The paragraphs after this table give the detail. | `x-rag-session-id`; `ConverseGeneration`; setting `conversationWindowTurns`; `ConversationTable`; `conversation-expiry.test.ts`. Live in dev for a stale id, a follow-up and an expired id. Open: mode `secret-header`. |
 | **FR-ANS-10** | `Not built (owner decision)` | The system must stream answers to the chat UI. | We did not build it. The API Gateway REST API precludes streaming. | ADR-0019. No evidence, and no code. |
 | **FR-ANS-11** | `Implemented` | The system must answer from a stale, never-synced or unreadable index and say so. Only the Content pause blocks (503 `content/paused`). | Every answer and refusal carries the index state. The index is `stale` when its `updatedAt` is `null` or older than the warning age, which defaults to 48 hours. | `index: { updatedAt, stale, partial }`; `indexWarnAfterHours`; `handler.test.ts`, `tests/architecture/query-response-contract.architecture.test.ts`, `frontend/packages/backstage-plugin-rag/test/chat/answer-view.test.ts`. A completed real sync followed by 48 hours without one is not proven. |
@@ -102,7 +102,7 @@ Every answer ends in 1 gate. The gate checks grounding, resolves citations and r
 
 ### How follow-ups work (FR-ANS-09)
 
-A follow-up question only makes sense with the turns before it, so each turn is saved under a session id. In mode `secret-header`, we sign the session id for 1 signed-in User. The user binding in mode `secret-header` is open, and dev runs mode `none`.
+In mode `secret-header`, we sign the session id for 1 signed-in User. The user binding in mode `secret-header` is open, and dev runs mode `none`.
 
 A session expires logically 24 h after its last saved turn. A read returns no history when `ttl` is expired (`ttl <= now`), missing or invalid. The turn then starts a new session id, and its save sets a fresh 24 h `ttl`.
 
@@ -125,7 +125,7 @@ Two requests at the same moment in 1 session do not lose a turn. The save is con
 ---
 ## 5. Evaluation and feedback (`FR-EVAL`)
 
-We measure answer quality against a categorized Evaluation set of real questions with expected sources. The scorer is deterministic, and it fails when a category falls below its pass mark. In addition, user feedback becomes a source of new cases, and the deploy Quick check tests the live contract.
+We measure answer quality against a categorized Evaluation set of real questions with expected sources. This section also covers user feedback and the deploy Quick check.
 
 | ID | Status | Requirement | How we meet it | Evidence and where it lives |
 |---|---|---|---|---|
@@ -149,7 +149,7 @@ The answer-quality pass marks come from `eval/pass_marks.json` (FR-EVAL-10):
 | `multi-hop` | 0.6 |
 | `refusal` | 1.0 |
 
-These marks are placeholders, so we must calibrate them against the owner-curated Evaluation set (FR-EVAL-01). Until then, they serve 2 checks. The CI regression check uses them (FR-EVAL-04). The live Evaluation (FR-EVAL-05) checks each category against the same file, exits 2 on an inconclusive run and has no overall floor. Faithfulness and relevance scoring by the Eval judges is `Partial` (FR-EVAL-06) and opt-in.
+These marks are placeholders until the owner calibrates them against the real Evaluation set (FR-EVAL-01). They serve 2 checks. The CI regression check uses them (FR-EVAL-04). The live Evaluation (FR-EVAL-05) checks each category against the same file, exits 2 on an inconclusive run and has no overall floor. Faithfulness and relevance scoring by the Eval judges is `Partial` (FR-EVAL-06) and opt-in.
 
 ---
 
@@ -172,7 +172,7 @@ The chat runs only inside Backstage. A framework-agnostic client talks to the AP
 
 ## 7. Cost control, access and operations (`FR-OPS`)
 
-Cost control, access and operations keep the system bounded and recoverable. We cap the questions per day for the whole organization, set the Spend stop automatically when the monthly budget threshold is breached, audit every request, and alarm on failures. For why the cap exists, see [alternatives and cost](alternatives-and-cost.md). `DEPLOYER.md` holds the values, and the [RUNBOOK](../RUNBOOK.md) holds the actions.
+We cap the questions per day for the whole organization, set the Spend stop automatically when the monthly budget threshold is breached, audit every request, and alarm on failures. For why the cap exists, see [alternatives and cost](alternatives-and-cost.md). `DEPLOYER.md` holds the values, and the [RUNBOOK](../RUNBOOK.md) holds the actions.
 
 | ID | Status | Requirement | How we meet it | Evidence and where it lives |
 |---|---|---|---|---|

@@ -8,7 +8,7 @@ This document says how the RAG chat looks and behaves inside the company Backsta
 
 The chat appears in 1 place, the global widget `RagChatWidget`. It is a floating button and a slide-in panel on every page, and the panel shows `<RagChat>` from the plugin's `src/chat/` folder. There is no full page (D-242).
 
-The view-model (`toAnswerView` and `toErrorView` in `src/chat/answer-view.ts`) turns an API reply into the text the reader sees, so it owns all wording. Because the components only draw what it gives them, this design adds no field that the view-model does not already offer.
+The view-model (`toAnswerView` and `toErrorView` in `src/chat/answer-view.ts`) turns an API reply into the text the reader sees. It owns all wording. The components only draw what it gives them. This design adds no field that the view-model does not already offer.
 
 ## 2. Layout
 
@@ -84,7 +84,7 @@ A theme bridge is a small piece of code that copies the Backstage colors into th
 | `radius` | `shape.borderRadius` in px |
 | `font` | `typography.fontFamily` |
 
-Contrast is how well text stands out from its background. In both themes, the chat must meet 3 rules:
+Contrast is how well text stands out from its background. In both themes, the chat must meet these rules:
 
 1. Text must meet WCAG AA (an accessibility standard), 4.5:1, on the surface behind it. Check `fg` on `bg` and `surface`,
    `muted` on `bg`, `accent` (citation links) on `bg`, `accent-fg` on `accent`,
@@ -130,7 +130,7 @@ Driven by: `useRagConversation().conversation.turns`.
 
 ### 3.4 Related links
 
-The answer view has no related links, because the API response has no `related` field (ADR-0024).
+The answer view has no related links. The API response has no `related` field (ADR-0024).
 
 ### 3.5 Refusal
 

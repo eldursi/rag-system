@@ -11,7 +11,7 @@ By default the API runs in mode `none`, which means it is public and has no auth
 
 This breaks when an anonymous caller who knows the URL sends enough questions to use up the cap. Every employee then gets the answer 429 `cost/over-cap` until 00:00 UTC, and the same caller can also read the corpus.
 
-As a result, 1 caller who needs no credentials can take away answers from all employees for a day. The security review named this its only Blocker.
+The cost is a day without answers for all employees, caused by 1 caller who needs no credentials. The security review named this its only Blocker.
 
 ## Decision
 
@@ -42,7 +42,7 @@ A third mode, for example IAM, a private API or Entra ID, needs its own ADR.
 - It is a shared secret, not user authentication. Anyone who holds the value is trusted. The value lives in Secrets Manager and in the Backstage host configuration.
 - Rejected requests still reach the Lambda, and each costs 1 invocation and a best-effort audit write. The check removes the expensive part (DynamoDB, Bedrock), not the request.
 - API Gateway admits every request. The REST API has no resource policy and no authorizer.
-- Direct callers that send no header get 403 in this mode. These are the smoke script, the live eval and the scheduled eval, so we run them against a `none` deployment.
+- Direct callers that send no header get 403 in this mode. These are the smoke script, the live eval and the scheduled eval, Run them against a `none` deployment.
 - During rotation, the Lambda keeps the value it read until its execution environment ends. Both sides must hold the new value, and some 403 responses occur in between.
 
 Two architecture tests guard this decision. The first pins exactly these 2 modes: `none` deploys no secret and no protection variables, and `secret-header` deploys 1 secret, the 2 variables and the read grant. The second proves that the composition root accepts the `secret-header` environment.

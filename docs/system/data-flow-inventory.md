@@ -1,7 +1,7 @@
 # Data-flow inventory
 
 This page lists every kind of data the system stores, where it lives and how long it stays, so that the owner and the deployer can answer questions about personal data, retention and EU residency.
-We took every cell from the code and the infrastructure files of this repository, and the owner answered every open item (see [Owner answers](#owner-answers)).
+The owner answered every open item (see [Owner answers](#owner-answers)). We took every other cell from the code and the infrastructure files of this repository.
 
 Two limits apply to the values on this page.
 
@@ -33,7 +33,7 @@ A red border marks a store that holds personal data. A blue border marks data in
 
 ## EU residency
 
-EU residency means the data stays in the EU. Because Bedrock can pick the Region of a model call, and some calls leave eu-west-1, the table below states the Region or Regions of each call.
+EU residency means the data stays in the EU. The table below states the Region or Regions of each call.
 An inference profile is a setting that lets Bedrock pick a Region for a call. A reranker is a model that puts the found passages in a better order.
 
 | Call or resource | Region(s) | When | Decision |
@@ -55,7 +55,7 @@ An inference profile is a setting that lets Bedrock pick a Region for a call. A 
 
 ## Inventory
 
-Each row is 1 kind of data, and the numbered notes under the table hold the detail that does not fit in a cell.
+Each row is 1 kind of data, and the numbered notes under the table hold the detail.
 
 | Data class | Where it lives (construct, Region) | Retention as configured | Writes | Reads |
 |---|---|---|---|---|
@@ -127,10 +127,10 @@ Notes on the table:
     `/aws/bedrock-agentcore/evaluations/results/<online-evaluation-config-id>`,
     [judge Regions](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/evaluations-cross-region-inference.html),
     [results page](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/results-and-output.html).
-12. **Session storage in the browser.** The browser keeps the session value and the turns it shows in memory only, and nothing goes into browser storage. No conversation is stored at Bedrock, because the system does not use `RetrieveAndGenerate` sessions.
+12. **Session storage in the browser.** The browser keeps the session value and the turns it shows in memory only, and nothing goes into browser storage. No conversation is stored at Bedrock. The system does not use `RetrieveAndGenerate` sessions.
 13. **"New conversation".** The button in the widget only stops using the session. It does not delete the item in `ConversationTable`, and the item expires by TTL.
 14. **Session readers.** In mode `secret-header` the session belongs to 1 signed-in User ([D-122](../decision-log.md#d-122)). The User gets a signed session id, not the raw id, and a signed session id that another User sends starts a new session.
-    In mode `none` the identity header can be forged. Per-user session privacy is therefore impossible: whoever holds the id can continue the conversation (ADR-0019).
+    In mode `none` the identity header can be forged. There, per-user session privacy is impossible: whoever holds the id can continue the conversation (ADR-0019).
     The backend plugin never logs the session value. These rules apply to the `ConversationTable` session id.
 15. **Conversation turns.** Turn text is personal data, because a User can type personal data into a question. The stored question is the original text, not the rewritten one. The table uses the default DynamoDB encryption. A failed save serves the answer and sets `sessionSaveFailed` on the audit record.
 16. **Cited passages in the conversation.** An answered turn stores the raw text of its cited passages: at most 5 per turn, for the last 3 answered turns, 60,000 bytes in all, and at most 300,000 bytes for the whole item. The next follow-up sends them to the model and to the grounding check.
@@ -146,9 +146,9 @@ Other notes:
 
 ## Owner answers
 
-The owner answered all 4 open items ([D-236](../decision-log.md#d-236)), and the answers set the rules for deletion, access, source approval and unmasking.
+The owner answered all 4 open items ([D-236](../decision-log.md#d-236)).
 
 1. **Deletion SLA (answered).** Deletion is by automatic expiry, and no request-based deletion exists. Audit records and operational logs expire after 1 month, feedback after 30 days, and conversation turns 24 hours after the last turn. TTL deletion is asynchronous, so an item can outlive its expiry. A withdrawn source document is removed by the next sync, or at once with the Content pause.
-2. **Access role for humans (answered).** Only the Owner's AWS role reads the audit logs, the feedback table and the corpus bucket. No such role exists in this repo, because the account administrator creates it.
+2. **Access role for humans (answered).** Only the Owner's AWS role reads the audit logs, the feedback table and the corpus bucket. No such role exists in this repo. The account administrator creates it.
 3. **Source recertification (answered).** There is none. No separate approval exists, and a project or space stays indexed while it is configured for import (D-269).
 4. **Who may hold `logs:Unmask` (answered).** Only the Owner's AWS role, for the Bedrock invocation logs. The logs exist only when `invocationLogging=on` (row "Bedrock model invocation logs").

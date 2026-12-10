@@ -7,9 +7,9 @@
 
 ## Context
 
-A CDK stack is 1 unit of deployment: CloudFormation deploys, changes and removes its resources together. Which resources share a stack therefore decides which changes travel together.
+A CDK stack is 1 unit of deployment: CloudFormation deploys, changes and removes its resources together.
 
-The index changes often, because the importers run on a schedule and every run can change the corpus and the Knowledge Base. Serving questions, on the other hand, must stay stable. If both lived in 1 stack, each change to the importers or the Knowledge Base would deploy together with the API and the query Lambda, and removing one part would remove the other with it.
+The index changes often: the importers run on a schedule and every run can change the corpus and the Knowledge Base. Serving questions, on the other hand, must stay stable. If both lived in 1 stack, each change to the importers or the Knowledge Base would deploy together with the API and the query Lambda, and removing one part would remove the other with it.
 
 A sync also has a time limit to respect. An ingestion job is the Knowledge Base's run that indexes new or changed documents, and it can run longer than 5 minutes. In addition, a Knowledge Base accepts 1 job at a time, so parallel `StartIngestionJob` calls return `ConflictException`.
 

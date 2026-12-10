@@ -7,7 +7,7 @@
 
 A User asks a Question. The system finds passages in the indexed GitLab and Confluence pages, writes an answer from them, and checks the answer before it returns it.
 
-To do this we split the system into 2 stacks. A stack is one group of AWS resources that is deployed together. The ingestion stack holds the source copies in S3, the importers, the 2 sync machines (ImportSource and IndexSource) and the Knowledge Base. The Knowledge Base is the Bedrock service that cuts documents into chunks, turns them into embeddings and searches them, and its vector store is S3 Vectors. The retrieval stack holds the query Lambda, the guardrails, the cost guard and the audit log.
+The system is 2 stacks. A stack is one group of AWS resources that is deployed together. The ingestion stack holds the source copies in S3, the importers, the 2 sync machines (ImportSource and IndexSource) and the Knowledge Base. The Knowledge Base is the Bedrock service that cuts documents into chunks, turns them into embeddings and searches them, and its vector store is S3 Vectors. The retrieval stack holds the query Lambda, the guardrails, the cost guard and the audit log.
 
 The query Lambda then runs 1 fixed pipeline:
 
@@ -24,7 +24,7 @@ freshness check → cost guard → generate (AnswerGeneration) → Answer policy
 
 ## The answer interface: `AnswerGeneration`
 
-Our code calls the answer engine through an interface, which is the type through which our code calls an outside service. The interface hides the engine, so the engine and its test fake return the same thing: a **Draft**.
+Our code calls the answer engine through an interface, which is the type through which our code calls an outside service. The interface hides the engine. The engine and its test fake return the same thing: a **Draft**.
 
 | Implementation | When it runs | What it does |
 |---|---|---|
@@ -48,7 +48,7 @@ A Question becomes a Draft, and the Answer policy turns the Draft into an Answer
 Question → Draft (text + Evidence + steps) → Answer (+ ResponseCitations)
 ```
 
-The Knowledge Base owns chunking and ranking. Our domain is therefore about routing, evidence handling and the answer policy.
+The Knowledge Base owns chunking and ranking. Our domain is about routing, evidence handling and the answer policy.
 
 ## Concepts
 
@@ -72,14 +72,14 @@ Each definition is short, and `GLOSSARY.md` holds the words to avoid.
 
 ## Invariants (the rules tests check)
 
-An invariant is a rule that must hold for every answer. Each has a short label that the tests and requirements use.
+An invariant is a rule that tests check.
 
 - **C1 - Citation integrity:** every ResponseCitation points to a passage that is really in the Evidence.
   An answer whose citations resolve to nothing is refused.
 - **G1 - Grounding:** an Answer passes the guardrail contextual-grounding check or is refused.
   The check only blocks and never edits the Answer.
   It runs once, after generation, with all 3 inputs: source, query and answer.
-  The in-call guardrail on `ConverseGeneration` checks input and PII only, so it is not a grounding check.
+  The in-call guardrail on `ConverseGeneration` checks input and PII only. It is not a grounding check.
   The threshold is provisional.
 - **R1 - Refusal:** when the Evidence is not enough, the system says "I couldn't find an answer to this in the docs." instead of guessing.
   It writes the reason to the audit log as a Step.

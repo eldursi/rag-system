@@ -6,7 +6,7 @@ The other requirement list is [functional requirements](functional-requirements.
 
 Each requirement has a stable ID, 1 sentence that says what the system must do, and a status.
 Beside it we give the target, which is a number from this repo or "none stated", and how the system meets it.
-We do not guess a number and we do not borrow one from industry practice, so where the repo gives no target, the entry says so.
+We do not guess a number and we do not borrow one from industry practice. Where the repo gives no target, the entry says so.
 After each table, a second table names the files, settings and tests behind each row. It also holds the evidence: a test path, a decision id or an ADR.
 
 | Status | Meaning |
@@ -28,8 +28,7 @@ The values to set are in `DEPLOYER.md`, the alarm names and first actions are in
 
 ## 1. Retrieval and answer quality (`NFR-QUAL`)
 
-Quality means that the system answers from the right passages, refuses when the Corpus holds no answer, and that we can measure both.
-We measure it with an Evaluation, which scores each category of question against a pass mark. The pass marks are placeholders, because the Owner has not yet calibrated them on a real Evaluation set from the company Corpus.
+We measure quality with an Evaluation, which scores each category of question against a pass mark. The pass marks are placeholders until the Owner calibrates them on a real Evaluation set from the company Corpus.
 
 | ID | Status | Requirement | Target and how |
 |---|---|---|---|
@@ -66,8 +65,7 @@ Where it lives:
 
 ## 2. Latency (`NFR-LAT`)
 
-A question must either answer or fail in a bounded time, and we must hear about slow answers before Users see failures.
-The Query Lambda has its own timeout, which is shorter than the API Gateway timeout. As a result, a slow question returns a typed error from the application, and the audit record keeps it.
+The Query Lambda has its own timeout, which is shorter than the API Gateway timeout. A slow question returns a typed error from the application, and the audit record keeps it.
 We state no end-to-end latency budget.
 
 | ID | Status | Requirement | Target and how |
@@ -90,7 +88,7 @@ Where it lives:
 
 ## 3. Freshness and ingestion timeliness (`NFR-FRESH`)
 
-An answer is only as current as the last sync, so we sync each source twice a day, we record a Last complete sync only from a run that read its source completely, and we tell the reader when the index is old.
+We sync each source twice a day. A Last complete sync comes only from a run that read its source completely, and the answer tells the reader when the index is old.
 A stale or partial index still answers. Only the Content pause blocks answers.
 
 | ID | Status | Requirement | Target and how |
@@ -123,7 +121,7 @@ Where it lives:
 
 ## 4. Throughput, scale and limits (`NFR-SCALE`)
 
-We size the system for an internal knowledge base of about 100 users, so the limits bound the load on paid and downstream services.
+The target is an internal knowledge base of about 100 users, on the lowest running cost.
 Each limit sits on one hop of a question, and we list every hop after the requirements.
 
 | ID | Status | Requirement | Target and how |
@@ -214,9 +212,7 @@ These are settings, not measured times. At steady state, a project or space with
 
 ## 5. Cost (`NFR-COST`)
 
-The cost cap is org-wide, so the controls here count all questions together, and we never attribute cost to a team.
-We never embed an unchanged document, we alert the Owner on cost, and a monthly budget sets the Spend stop when spend reaches its ceiling.
-Our estimates still wait for a first real bill.
+The cost cap is org-wide. A monthly budget sets the Spend stop. Our estimates wait for a first real bill.
 
 | ID | Status | Requirement | Target and how |
 |---|---|---|---|
@@ -242,8 +238,7 @@ Where it lives:
 
 ## 6. Availability, reliability and failure modes (`NFR-REL`)
 
-We run 1 internal service in 1 Region, so we state no uptime figure. We state narrower requirements: a missing part of an answer is visible, a failure of an optional step does not stop the answer, and ingestion survives a stopped call.
-The requirements follow that order, after the 2 owner decisions on availability and recovery.
+We state no uptime figure. The 2 owner decisions on availability and recovery come first. The other requirements cover a missing part of an answer that is visible, an optional step that can fail without stopping the answer, and ingestion that resumes after a stopped call.
 
 | ID | Status | Requirement | Target and how |
 |---|---|---|---|
@@ -285,7 +280,7 @@ Where it lives:
 
 ## 7. Security, access and data protection (`NFR-SEC`)
 
-The system is an internal tool whose owner accepts a small set of risks on purpose: no per-user authentication, no document-level ACLs and a public API in mode `none`. Beyond those, we keep credentials in Secrets Manager, keep storage private and encrypted, keep IAM grants narrow, and keep data in the EU.
+The owner accepts these risks: no per-user authentication, no document-level ACLs and a public API in mode `none`.
 
 | ID | Status | Requirement | Target and how |
 |---|---|---|---|
@@ -331,8 +326,7 @@ Where it lives:
 
 ## 8. Observability (`NFR-OBS`)
 
-When something fails we want to find the cause from the response alone and to hear about it without watching a console.
-So each response carries a trace id that leads to its logs, alarms cover both the serving path and ingestion, and one shared topic sends the alerts to a person.
+Each response carries a trace id that leads to its logs. Alarms cover the serving path and ingestion, and one shared topic sends the alerts.
 
 | ID | Status | Requirement | Target and how |
 |---|---|---|---|
@@ -364,8 +358,7 @@ Where it lives:
 
 ## 9. Maintainability and testability (`NFR-MAINT`)
 
-We keep the code easy to change by making the architecture rules executable and by running the whole application on fakes without AWS.
-Most rules below run as a test or a check.
+The architecture rules run as tests, and the whole application can run on fakes without AWS.
 
 | ID | Status | Requirement | Target and how |
 |---|---|---|---|
@@ -401,8 +394,7 @@ Where it lives:
 
 ## 10. Operational constraints (`NFR-OPS`)
 
-Operators and deployers need to know what the system refuses to do, such as deploy outside the EU or deploy production from a laptop, and which checks and documents guide them.
-Several of them are hard rules, and the status column shows which ones a test or script enforces.
+This section lists what the system refuses to do, such as deploy outside the EU or deploy production from a laptop, and the checks and documents that guide operators. The status column shows which rules a test or script enforces.
 
 | ID | Status | Requirement | Target and how |
 |---|---|---|---|

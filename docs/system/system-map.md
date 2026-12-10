@@ -37,7 +37,7 @@ This is the only dev status block. Other pages link here and do not repeat it.
 
 In dev we deployed both stacks in the cutover order, retrieval first and then ingestion. The feedback email pipe is
 deployed, and only the 3 DynamoDB tables exist. Dev imports from the source mock, not from a real GitLab or Confluence,
-and both schedules are `DISABLED`, so a person starts each sync by hand.
+and both schedules are `DISABLED`. A person starts each sync by hand.
 
 Answers take 1 path in dev, the Bedrock Converse call. Retrieval is hybrid, with no reranker. We proved in dev that a
 question, a guardrail block and an unknown session answer as designed, and that a follow-up answers in context with a
@@ -120,7 +120,7 @@ The CDK app builds every stack, and every stack deploys to eu-west-1.
 | `RagRetrievalStack` | API Gateway, query Lambda, guardrails, model profiles, feedback and conversation tables, audit log group, dashboard, alarms, budgets, feedback email | `infra/retrieval-stack.ts` |
 | `RagDocsStack` | This site on CloudFront and S3, only with `--context docsStack=true` | `infra/web-stack.ts` |
 
-The answering stack depends on the ingestion stack in 1 direction only. There is no chat UI stack, because the chat
+The answering stack depends on the ingestion stack in 1 direction only. There is no chat UI stack. The chat
 runs only inside Backstage. Section 3.3 and section 5 of [architecture.md](architecture.md) list every resource.
 
 The CDK entry point is `infra/app.ts` `buildApp`.
@@ -168,7 +168,7 @@ For the detail, read section 4 (the RAG stages) of [architecture.md](architectur
 
 ### Path 2: Sync
 
-The sync copies the configured pages into S3 and then indexes them, so it exists only when at least 1 source is
+The sync copies the configured pages into S3 and then indexes them. It exists only when at least 1 source is
 configured. It runs in dev on the source mock and not yet in production. Each source runs on its own, in these steps:
 
 1. A schedule starts 1 ImportSource execution per source at 03:00 and 12:00 UTC.
@@ -212,8 +212,6 @@ flowchart TD
   EAC -.->|"failure email"| OPS
   IS -.->|"failure email"| OPS
 ```
-
-### Path 3: Ops
 
 ### Path 3: Ops
 
@@ -261,8 +259,6 @@ profiles route only across EU Regions. `ApplyGuardrail` contextual grounding nee
 content to check. Model calls are metered by token; the budget still needs a real bill to confirm the estimate.
 
 ## Risks and open items
-
-This list names the risks and open items we know today.
 
 - **Access.** The default mode `none` applies, as stated at the top of this page.
 - **Data governance.** The audit log keeps the raw question and the source IP. Deletion is by automatic expiry, and

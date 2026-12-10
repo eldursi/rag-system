@@ -1,6 +1,6 @@
 # Release checks
 
-A deploy that succeeds can still leave a permission, an endpoint setting or an alarm wrong. For that reason we run these
+We run these
 checks on each deploy, after the checks in `DEPLOYER.md` section 5. We run them in the dev account first and then in
 production. Each check says what to run, what you expect, and what to do if it fails. The
 [system map](system/system-map.md#where-it-runs) says which checks already passed in dev.
@@ -16,7 +16,7 @@ The checks cover these parts of the system:
 | CI install and template hash | pnpm through Corepack; a hash check before the deploy |
 | Regression | The `DEPLOYER.md` checks and the alarm list |
 
-Most checks need the API address, the query function and the API id. Therefore we set these names first, and they match `DEPLOYER.md` section 5.
+Set these names first. They match `DEPLOYER.md` section 5.
 
 ```bash
 RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-name RagRetrievalStack \
@@ -215,8 +215,6 @@ flowchart LR
   C --> D[4. Write the dated proof file]
   D --> E[5. Production through CI]
 ```
-
-The checks run in a fixed order, because a replaced API or table cannot be undone after the deploy.
 
 1. Run API-1 and FB-1 in dev. Stop if either shows a replace.
 2. Deploy to dev (`docs/deploy-dev-from-a-laptop.md`).

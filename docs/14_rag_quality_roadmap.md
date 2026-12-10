@@ -3,7 +3,7 @@
 This page lists ideas to improve retrieval and answer quality, and the owner and the developer read it.
 We run a customer-managed classic `VECTOR` Knowledge Base on S3 Vectors (Titan V2), with a `QueryVectors` search and a `Converse` call to an `eu.` Claude profile, in eu-west-1.
 The list starts with the highest return, and each item gives its effort and whether it fits the S3 Vectors limits (ADR-0017).
-This is a roadmap, not a commitment, so an item becomes a ticket when someone picks it up.
+This is a roadmap, not a commitment. An item becomes a ticket when someone picks it up.
 
 The answer path does not use Bedrock's native query decomposition, because we do not use the `RetrieveAndGenerate` path (D-203).
 Hybrid search is built, because S3 Vectors has full-text search. One lever stays blocked: an **in-region reranker**, which is not in eu-west-1.
@@ -14,11 +14,11 @@ Chunking is `SEMANTIC` (ADR-0021).
 ## Built - the measurement behind it
 
 ### R1. Non-answer check (built)
-A **top-1 retrieval-score threshold cannot decide whether the docs hold the answer** on this corpus, because in-corpus and
+A **top-1 retrieval-score threshold cannot decide whether the docs hold the answer** on this corpus. In-corpus and
 out-of-corpus scores overlap. In-corpus scores run from 0.588 to 0.882 and out-of-corpus scores from 0.516 to 0.631.
-"Q3 revenue" scores 0.631, above a real in-corpus Question at 0.588, so no floor separates the 2 groups without false refusals.
+"Q3 revenue" scores 0.631, above a real in-corpus Question at 0.588. No floor separates the 2 groups without false refusals.
 
-We therefore use a narrow **Non-answer check** instead. It is a one-word ANSWERED/NO_ANSWER `Converse` call, and `AnswerPolicy` refuses only on an explicit
+We use a narrow **Non-answer check** instead. It is a one-word ANSWERED/NO_ANSWER `Converse` call, and `AnswerPolicy` refuses only on an explicit
 non-answer, after grounding passes. When the check's model call fails, the answer continues unchecked. Ticket 42 decides on the Evaluation set whether the check earns its cost.
 
 Where it lives: `NonAnswerCheck` and `BedrockNonAnswerCheck` (ADR-0008). The env setting `NON_ANSWER_CHECK=off` turns the check off.

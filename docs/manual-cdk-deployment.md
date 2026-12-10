@@ -4,7 +4,7 @@
 > around those steps: the checks before access opens, the risks to manage, and the stop and
 > rollback rules for the Owner.
 
-A successful CloudFormation deploy proves that the infrastructure exists, so it is not a decision to release.
+A successful CloudFormation deploy is not a decision to release.
 The sections below describe what we check before Users get access, which risks we manage, and how we stop and roll back.
 
 ## Checks before access opens
@@ -51,8 +51,7 @@ Where it lives:
 
 ## What `env=prod` protects
 
-A stack replacement or an accidental delete must not cost us the data. For that reason the production job deploys with
-`--context env=prod`, which turns on 2 protections:
+The production job deploys with `--context env=prod`. It turns on 2 protections:
 
 - **Termination protection** on the stacks, so an accidental `cdk destroy` fails.
 - **`RETAIN`** on every data store: the corpus bucket, SystemStateTable, the S3 Vectors bucket and
@@ -60,7 +59,6 @@ A stack replacement or an accidental delete must not cost us the data. For that 
 
 ## Stop conditions and rollback
 
-When something goes wrong, we contain it first and repair it second.
 Stop and investigate if any of these differ from the reviewed values. Do not continue. The values are the account
 and Region, the list of stacks, the model ARN, the origin, the source scope and the diff.
 
@@ -73,15 +71,15 @@ manual restore before you depend on it.
 
 ## After a failed first production deploy (for the Deployer)
 
-A failed first deploy blocks the next attempt. CloudFormation rolls back the failed
-stack to `ROLLBACK_COMPLETE`, and production stacks keep some resources after a rollback (`RemovalPolicy.RETAIN` in `infra/`):
+CloudFormation rolls back the failed
+stack to `ROLLBACK_COMPLETE`. Production stacks keep some resources after a rollback (`RemovalPolicy.RETAIN` in `infra/`):
 
 | Stack | Resources kept in production |
 |---|---|
 | `RagIngestionStack` | `CorpusBucket`, `FreshnessTable` (SystemStateTable, ADR-0024), the S3 Vectors `VectorBucket` and `VectorIndex`, the Knowledge Base role, the Knowledge Base **`rag-s3v-kb`** and its data sources, `GitlabToken`, `ConfluenceToken` |
 | `RagRetrievalStack` | `FeedbackTable`, `ConversationTable` (it holds question text), the log group **`/rag/audit-retrieval`** |
 
-The 2 names in bold are fixed, so a second deploy fails while they exist. All other names are
+The 2 names in bold are fixed. A second deploy fails while they exist. All other names are
 generated, so a second deploy creates new ones beside the old ones.
 
 Before deletion, identify each retained resource and verify its contents. Stop and obtain the Owner's decision
@@ -97,6 +95,6 @@ To deploy again:
 ## Teardown
 
 Do not tear down production to recreate it. To delete it on purpose, first turn off termination
-protection. Then empty the S3 Vectors index by hand, because it deletes only when empty, and empty the `RETAIN`
+protection. Then empty the S3 Vectors index (it deletes only when empty) and the `RETAIN`
 buckets by hand. A dev account has neither protection: `pnpm exec cdk destroy RagRetrievalStack
 RagIngestionStack` removes it.

@@ -1,7 +1,7 @@
 # System Architecture
 
 This page is for developers who change the code. It explains how the system is built and why, section by section.
-Read [code-tour.md](code-tour.md) first, because it follows 1 question through the code. This page then gives the whole shape.
+Read [code-tour.md](code-tour.md) first. It follows 1 question through the code. This page then gives the whole shape.
 It is also the owner page for 2 topics: the sync design ([The ingestion path, end to end](#the-ingestion-path-end-to-end))
 and the [API protection modes](#api-protection-modes).
 
@@ -9,7 +9,7 @@ How to read the citations:
 
 - Each claim names the file by `path` and a symbol (a function, class or constant name), not a line number.
   Line numbers go out of date after each refactor, while a symbol stays correct and grep finds it.
-  The prose gives the argument, and a table or list at the end of each section gives the exact names.
+  The prose gives the argument, and a table or list at the end of most sections gives the exact names.
 - Where the prose docs and the code disagree, this page reports the code. A claim that nothing in the repo
   proves is marked `[VERIFY]`.
 - This page describes the repository, not an AWS account. What runs in dev now is in 1 place:
@@ -25,7 +25,7 @@ The system is an internal question-answering service. It answers from the config
 (rendered HTML), and it runs on AWS in `eu-west-1`. It has no Jira source, and it does not import Confluence attachments.
 
 A user posts a question to 1 HTTP endpoint, `POST /query`, and gets an answer with numbered citations. When the
-corpus cannot support an answer, the user gets an honest refusal instead, because the design refuses rather than guesses.
+corpus cannot support an answer, the user gets an honest refusal instead. The design refuses rather than guesses.
 3 checks reduce the risk of a guess: the early citation check, contextual grounding and the Non-answer check.
 None of them guarantees it, and 2 limits matter:
 
@@ -50,10 +50,9 @@ Where it lives:
 
 ## 2. Architectural style
 
-4 styles shape the code, and each one has proof in the tree.
+4 styles shape the code. Each one has proof in the tree.
 
-**a. Hexagonal (interfaces and implementations), strictly enforced.** We split every boundary into an interface and
-an implementation. There are 8 interface files, and every one of them is AWS-free: each uses only the domain types and the
+**a. Hexagonal (interfaces and implementations), strictly enforced.** The code has 8 interface files, and every one of them is AWS-free: each uses only the domain types and the
 `Result` type. All AWS SDK use stays in the implementations. 2 checks enforce the rule, an ESLint
 `no-restricted-imports` rule and an architecture test.
 
@@ -72,7 +71,7 @@ The words this page uses for that shape:
 the audit log and the feedback object, plus the shared secret in mode `secret-header`. The same file declares the
 shape of that object. A second function builds the same object graph on fakes, so the whole query path runs with no AWS.
 
-The feedback email has no code in `src/`, because an EventBridge Pipe reads the `FeedbackTable` stream.
+The feedback email has no code in `src/`. An EventBridge Pipe reads the `FeedbackTable` stream.
 
 **c. Errors are values, not exceptions.** Every interface returns a `Promise` of a `Result`, and the errors are
 discriminated unions. Nothing throws across a module boundary. The serving layer maps the whole union to HTTP status
@@ -89,7 +88,7 @@ owns the answers. The retrieval stack imports 5 values only:
 
 It never reads the Corpus bucket or the importer internals, and ingestion never depends on retrieval. The query
 Lambda reads SystemStateTable to block on the Content pause and to report the index age. A missing, stale or partial
-last complete sync answers and warns through `index`, so the index age never refuses a question.
+last complete sync answers and warns through `index`. The index age never refuses a question.
 
 A third stack, `RagDocsStack`, exists only with `--context docsStack=true`. It serves this site and needs the built
 `site/` folder. There is no chat UI stack.
@@ -137,7 +136,7 @@ contracts/     contracts that 2 or more folders share: JSON files and pure TS mo
 ### 3.1 `src/` — the application layer (TypeScript, ESM, Node 24 Lambda runtime)
 
 The application layer has 2 halves. The core, the interfaces and the modules hold the rules and know nothing about AWS, and the
-implementations hold every AWS call. The first table gives the layers, and the second gives the folders of the implementations.
+implementations hold the AWS calls. The first table gives the layers, and the second gives the folders of the implementations.
 
 | Layer | Path | Owns |
 |---|---|---|
@@ -164,7 +163,7 @@ The folders of `src/implementations/`:
 
 A request reaches the code through 2 entry points. The Lambda export sends `/feedback` and `/query` to their
 handlers on the event's resource. The wiring file builds the application and reads the environment through one
-settings reader, so a missing required variable fails at cold start and names the variable.
+settings reader. A missing required variable fails at cold start and names the variable.
 
 The application depends on 6 AWS SDK v3 packages and on no RAG framework, because none removes more code than it adds for a
 1-call path. The implementations share 1 narrow client shape, which makes them mockable without a mocking library.
@@ -182,7 +181,7 @@ Where it lives:
 
 ### 3.2 `ingestion/` — acquisition (TypeScript on Node.js 24, [ADR-0025](../adr/0025-ingestion-runs-on-nodejs.md))
 
-Ingestion has 4 folders, and only 2 of them touch the outside world. `core/` holds the sync rules and has no AWS code, and
+Ingestion has 4 folders. `core/` holds the sync rules and has no AWS code, and
 `sources/` holds the HTTP clients. Only `aws/` and `handlers/` touch the AWS SDK or the environment.
 
 The state design rests on 2 terms. A **scope** is 1 GitLab project or 1 Confluence space. The **state file** is the 1 JSON
@@ -272,7 +271,7 @@ Each machine has its own construct, and 2 more files hold the shared parts, ever
 
 Other parts are smaller. The invocation logging construct turns on Bedrock model invocation logging. It makes a KMS key, the log group
 `/rag/bedrock-invocations` (30 days, with a data-protection policy that masks personal data), the role Bedrock uses to write, and
-1 `AwsCustomResource`, because CloudFormation has no resource type for this setting. The `infra/lambdas/` folder holds the Budget
+1 `AwsCustomResource`. CloudFormation has no resource type for this setting. The `infra/lambdas/` folder holds the Budget
 watcher and the opt-in `eval-runner`. The config file holds the validating context parsers and the corpus prefixes, and 1 file
 is the single region check. The API protection registry holds the 2 `apiProtection` modes (see [API protection modes](#api-protection-modes)).
 
@@ -305,7 +304,7 @@ The first plugin is the chat widget, `RagChatWidget`, which is a global button a
 theme bridge. The chat code has 4 parts:
 
 - The client and the types are the TypeScript copy of the `/query` response v2 and `/feedback` contracts. `query()` and
-  `submitFeedback()` never reject, so failures come back as a discriminated `RagResult`.
+  `submitFeedback()` never reject. Failures come back as a discriminated `RagResult`.
 - The answer view-model builds the answer and error views, holds all the chat wording, and holds a remark plugin that links each
   `[n]` marker in the answer to source n.
 - The hooks run the query, the conversation and the feedback. The conversation hook keeps the turns and the session id in memory only.
@@ -341,8 +340,6 @@ Where it lives:
 | Pack check | `pnpm run pack:check` |
 
 ### 3.5 `eval/` — the Evaluation (Python + Node, no framework)
-
-The evaluation has an input, 2 runners and 2 drafting and judging tools. The set and the pass marks are data, and the scorers read them.
 
 - The evaluation set has 28 starter cases over the sample corpus, in 4 categories: `factual`, `exact-identifier`, `multi-hop` and
   `refusal`. The real-corpus set is an owner input.
@@ -430,7 +427,7 @@ Where it lives:
 
 ### Stage 2 — Chunking (managed, configured by us)
 
-Chunking is managed by Bedrock and configured by us, so the repository has no chunking code. Each Knowledge Base data source uses `SEMANTIC`
+Chunking is managed by Bedrock and configured by us. The repository has no chunking code. Each Knowledge Base data source uses `SEMANTIC`
 chunking with 512 max tokens, buffer size 1 and breakpoint percentile 95. Semantic chunking has no overlap setting. Chunking cannot
 change in place: a change recreates the data source and re-ingests its prefix. A change must also change the data
 source name suffix (now `-sem`), or the new data source collides with the old name.
@@ -458,7 +455,7 @@ Where it lives:
 ### Stage 4 — Vector store
 
 The vector store is Amazon S3 Vectors, declared natively. A vector bucket and an index (`float32`, dimension 1024, `cosine`) attach to a classic
-`VECTOR` Knowledge Base. These 4 parts describe it.
+`VECTOR` Knowledge Base.
 
 **The metadata budget.** A Bedrock KB on S3 Vectors allows 1 KB of custom metadata and 35 keys per vector. A metadata file with too many
 keys fails that document, and a file over 1 KB is skipped with no failure count. So the engine checks first. It holds back a document whose
@@ -470,7 +467,7 @@ the first ingestion. This list is fixed when the index is created, and a change 
 
 **Full-text search on the chunk text.** The index makes `AMAZON_BEDROCK_TEXT` full-text (BM25) searchable with the default analyzer. This adds no
 index and no re-embedding. 1 `AwsCustomResource` sets it, because the native CloudFormation property fails in eu-west-1 with a 403. Hybrid search needs
-an `ENHANCED` index, and the deploy review refuses any other mode.
+an `ENHANCED` index. `pnpm run deploy:review` refuses any other mode.
 
 **1 data source per prefix.** A classic S3 data source accepts 1 inclusion prefix only. The KB sends its per-document ingestion results to
 CloudWatch Logs, and a metric filter on `number_of_resources_failed` raises an alarm. It catches a job that ends `COMPLETE` while some documents
@@ -732,7 +729,7 @@ Scroll horizontally or open the image to read the diagram.
 
 [View the steps](../assets/slides/question-path-2.gif)
 
-The path has 11 steps, from the browser to the feedback table. The steps name the exact files, because this is the path you debug.
+The path has 11 steps, from the browser to the feedback table. The steps name the exact files.
 
 1. The browser (Backstage plugin) posts `{ text }`. A follow-up also sends the last answer's `sessionId` in the
    `x-rag-session-id` header. The client never throws (`frontend/packages/backstage-plugin-rag/src/chat/client.ts`).
@@ -875,7 +872,7 @@ last one stopped.
 
 Where it lives: `ingestion/core/scope-worker.ts`, `scope-run.ts` `runScope`, `plan.ts`, `BATCH_SIZE`, `TIME_MARGIN_MS`.
 
-A call that times out or crashes does not resume inside the same run, so the child ends `unsafe` and the whole source run
+A call that times out or crashes does not resume inside the same run. The child ends `unsafe`, so the whole source run
 fails. The next run's call finds the expired owner mark, treats the in-flight keys as `refetch`, and continues from the
 last saved state.
 
@@ -929,7 +926,7 @@ The lock has a fixed expiry that nothing renews (`IMPORT_LOCK` and `INDEX_LOCK` 
 - `DescribeExecution` is eventually consistent. So `ExecutionDoesNotExist` counts as an ended holder only after the
   lock's expiry.
 
-Recovery is 1 conditional write that names the exact lock it inspected, so a concurrent recovery or hand-off wins the race.
+Recovery is 1 conditional write that names the exact lock it inspected. A concurrent recovery or hand-off wins the race.
 
 #### Limits and trade-offs
 
@@ -1026,7 +1023,7 @@ what", has the fuller table with the test that pins each change.
 
 **Interfaces.** `AnswerGeneration` has 1 production implementation and a fake. The retriever inside it is a function, not an interface.
 A second engine is 1 new class and a switch in the wiring file, and `modules/` and `core/` do not change. Every other boundary interface
-also has 1 production implementation and 1 fake, so a replacement is 1 new file plus 1 line in the wiring file. That file wires
+also has 1 production implementation and 1 fake. A replacement is 1 new file plus 1 line in the wiring file. That file wires
 `CostGuard`, `FreshnessCheck`, `Grounding`, `NonAnswerCheck`, `AuditLog`, `Feedback` and `ConversationStore`.
 
 All interfaces live in `src/modules/interfaces/` and return `Result`:
@@ -1062,7 +1059,7 @@ the docs site.
 **Ingestion.** `core/` depends only on interfaces. A new source is 1 `ScopeAdapter` (`list`, `read`) plus a wiring file in `handlers/` that calls
 the import runner. No source imports another.
 
-**Router.** There are no extension points, because every question takes the same steps.
+**Router.** There are no extension points. Every question takes the same steps.
 
 **Fixed at creation.** A change to any of these replaces a resource: the chunking settings (the data source), the
 `nonFilterableMetadataKeys` (the index) and the embedding model (the Knowledge Base). The region is `eu-west-1`,

@@ -25,7 +25,7 @@ Each source runs its own import on a schedule, and a finished import hands over 
    - The import workflow has 14 states. Its main step is a Distributed Map, a Step Functions state that runs 1 child execution per item, with 1 child per GitLab project or Confluence space. Each child has 5 states.
    - The index workflow has 10 states.
 2. **Ownership.** 1 record per source names the owner, which is either an import or an index execution.
-   - The first state of an import checks ownership on the schedule. It acquires ownership, or the execution skips without an email.
+   - `AcquireImport` is the scheduled ownership check. It acquires ownership, or the execution skips without an email.
    - The expiries are fixed. An import expires 45,000 s after its start, which is 12 h plus the 30-minute queue handoff. An index expires 86,400 s after the start of its execution. Nothing renews them, and no job search, deadline, round cap or busy answer exists.
    - Index acceptance moves the same record from the import to the index. An expired import that nobody reclaimed can still hand over, and acceptance fails only when another owner holds the record.
    - SQS delivery within 30 minutes is not guaranteed. A late request can fail, and the next schedule imports again.
@@ -42,26 +42,26 @@ Each source runs its own import on a schedule, and a finished import hands over 
    - The workflow polls every 60 s and then finalises.
    - Native retries handle definite temporary refusals, and a transient `GetIngestionJob` error uses the next poll as its retry.
    - An uncertain start is not repeated. The next schedule inspects Bedrock.
-6. **Finalisation.** One state handles every final outcome.
+6. **Finalisation.** `FinaliseResult` handles every final outcome.
    - It releases ownership conditionally, with no freshness change, after a definitive start rejection with no active job, a job that is `FAILED` or `STOPPED`, a job that is `COMPLETE` with failed documents, or a clean job after a safe incomplete import.
    - It commits freshness and deletes ownership in 1 transaction after a clean job that follows a complete import.
    - It keeps ownership for the next schedule after an uncertain start, an unreadable job status, or a rejection while a source job is active.
    - A rejected request never releases another owner's record.
-7. **Freshness metric.** The finalising state publishes the metric after the atomic commit, on a best-effort basis. A failure logs `RAG_SYNC_METRIC_FAILED` and returns `metricPublished: false` with success. It cannot start a job, reverse freshness or restore ownership.
-8. **Failures.** An unsafe import marks draining, drains for 960 s, releases ownership, sends 1 email and ends in the failed state. An import is unsafe in 4 cases:
+7. **Freshness metric.** `FinaliseResult` publishes the metric after the atomic commit, on a best-effort basis. A failure logs `RAG_SYNC_METRIC_FAILED` and returns `metricPublished: false` with success. It cannot start a job, reverse freshness or restore ownership.
+8. **Failures.** An unsafe import marks draining, drains for 960 s, releases ownership, sends 1 email and ends in `ImportFailed`. An import is unsafe in 4 cases:
    - A child answered `unsafe`.
    - Cleanup ended with deferred scopes.
    - A Map Run failed.
    - A cleanup error occurred.
 
-   Any other failure releases at once. If the draining mark fails, the execution does not drain or release. It sends an email and keeps ownership until the expiry plus the drain. There is no "Interrupted" success. Index failures end with the error `IndexFailed` and the email subject "RAG sync: index failed". An unreadable project or space gives a partial result only when all other work finishes. A listed document that cannot be read (`DocumentReadFailed`) still sends the index request with `importComplete: false`. In that case the job runs, and the last complete sync does not move.
-9. **Limits.** Redrive stays denied for both machines and the Map children, because the Distributed Map role has no `states:RedriveExecution`. AWS limits a Standard execution history to 25,000 events, and we keep no application counter for it.
+   Any other failure releases at once. If the draining mark fails, the execution does not drain or release. It sends an email and keeps ownership until the expiry plus the drain. There is no "Interrupted" success. Index failures end in `Failed` with the error `IndexFailed` and the email subject "RAG sync: index failed". An unreadable project or space gives a partial result only when all other work finishes. A listed document that cannot be read (`DocumentReadFailed`) still sends the index request with `importComplete: false`. In that case the job runs, and the last complete sync does not move.
+9. **Limits.** Redrive stays denied for both machines and the Map children by the `SyncNoRedrive` managed policy. The Distributed Map role also has no `states:RedriveExecution`. AWS limits a Standard execution history to 25,000 events, and we keep no application counter for it.
    - The index workflow reaches at most 13,038 events, which is 52 % of the quota, and its 86,400 s timeout ends it first. This is an estimate: the 1,440 polls with 9 events each make 12,960 of it, and the 9 events per poll are proven on dev.
    - The import workflow has 77 fixed events, and the number of cleanup rounds has no proven bound. The quota is reached after about 996 to 3,560 rounds.
    - A child has 4 fixed events and no proven bound. The quota is reached after about 925 to 3,570 rounds, and the 12 h parent timeout normally ends it first.
    - We checked the event counts per state on real dev execution histories. A Task state adds 5 events per attempt (Entered, Scheduled, Started, Succeeded or Failed, Exited). Pass, Wait, Choice and Succeed add 2 each, Map adds 6 and Fail adds 1. Each retried attempt adds 3 events.
    - **Limitation:** a very large cleanup workload can reach the 25,000-event limit. The parent then fails, sends no index request and does not release. Saved progress survives, and the next schedule resumes it after the ownership expiry.
-10. **Accepted risk: a failed sync with no email (owner).** In 2 rare cases a failed sync sends no email. Either the failure notification publish fails after its retries, or a very large cleanup reaches the 25,000-event limit. The source freshness alarm still fires after about 22 hours. No failed-execution alarm exists, and the SNS and SQS steps keep no `TimeoutSeconds` of their own.
+10. **Accepted risk: a failed sync with no email (owner).** In 2 rare cases a failed sync sends no email. Either the `NotifyFailure` SNS publish fails after its retries, or a very large cleanup reaches the 25,000-event limit. The source freshness alarm still fires after about 22 hours. No failed-execution alarm exists, and the SNS and SQS steps keep no `TimeoutSeconds` of their own.
 
 We follow the AWS reference where it fits and depart from it where our producer differs. The table shows each point.
 
@@ -113,8 +113,8 @@ The index workflow `IndexSource` has 10 states: `AcceptIndexRequest`, `StartInge
 | Partial result for an unreadable project or space | D-74 |
 | Index request message | `ingestionRequest` in `contracts/sync-protocol.contract.json` (version 1); a new source only sends this message, and the consumer reads `source` and `exportId` |
 | Queue alarms | `IndexSourceQueueAgeAlarm` (request waits over 1 hour), `IndexSourceDlqAlarm` (request fails 5 times) |
-| Lambda ids | importer `ImportFn`, finaliser `FinaliseFn` |
-| Importer construct ids | `GitLabImport` and `ConfluenceImport`, with the Lambda `Fn` under each (`GitLabImportFn`) |
+| Lambda ids | importer `Fn` under each importer construct, finaliser `FinaliseFn` |
+| Importer construct ids | `GitLabImport` and `ConfluenceImport`, giving the Lambda ids `GitLabImportFn` and `ConfluenceImportFn` |
 | Importer alarms | `GitLabImportErrorsAlarm`, `GitLabImportDurationAlarm`, `GitLabImportHeldBackAlarm`, `GitLabImportStaleProjectAlarm` and the 4 `ConfluenceImport...` twins |
 | Execution, queue and freshness alarms | the construct prefix plus the name, for example `ImportSourceTimedOutExecutionsAlarm` and `IndexSourceSourceFreshnessAlarmgitlab` |
 | Importer `Duration` alarm threshold | 840 s; a busy call stops when 120 s are left (`TIME_MARGIN_MS`), at about 780 s, so a 720 s threshold fires on every busy call |
@@ -123,13 +123,15 @@ The index workflow `IndexSource` has 10 states: `AcceptIndexRequest`, `StartInge
 | Code terms | `import` reads a source, `index` starts the Bedrock job, `excluded` is a document held back, `unreadable` is a document that cannot be read, `projectOrSpace` is a scope |
 | IAM policy | `IndexSourceOwnershipInspection` grants `states:DescribeExecution` only on the executions of the 2 machines, for the acceptance Lambda |
 
+The importer alarms cover errors, duration, held-back documents and stale projects. The execution, queue and freshness alarms take the construct prefix. The importer `Duration` alarm fires at 840 s because a busy call stops at about 780 s. Architecture tests check these names, and the code keeps some older names and uses its own terms for the steps.
+
 The owner accepts 1 deviation from "no new infrastructure": the IAM policy `IndexSourceOwnershipInspection`. It is a separate policy because the default policy of the Lambda would create a CloudFormation dependency cycle.
 
 ## Consequences
 
 Each source has 1 lock and the system has no global lock. Bedrock enforces its own limit of 1 job. Because the importer writes a document and then its metadata file, no job may read a source while it imports. 1 hold lasts from import acquisition to the index commit or release, and a rejected request never takes a free or expired record from another owner.
 
-An expired lock does not prove that a Bedrock job stopped, so recovery inspects Bedrock (rule 3) before it takes over. A busy Knowledge Base also refuses a 2nd job: a 2nd `StartIngestionJob` while a job runs answers `ConflictException` (HTTP 409). The same `clientToken` started a new job after the first completed, so the token is no reconciliation. For that reason an uncertain start is not repeated, and the next schedule inspects Bedrock.
+An expired lock does not prove that a Bedrock job stopped, so recovery inspects Bedrock (rule 3) before it takes over. A busy Knowledge Base also refuses a 2nd job: a 2nd `StartIngestionJob` while a job runs answers `ConflictException` (HTTP 409). The same `clientToken` started a new job after the first completed, so the token is no reconciliation. An uncertain start is not repeated, and the next schedule inspects Bedrock.
 
 A late or lost request costs 1 schedule, because SQS delivery within 30 minutes is not guaranteed and the next schedule imports again.
 

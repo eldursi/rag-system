@@ -60,7 +60,7 @@ renumber the rows after it.
 
 ## 7. Live checks still open
 
-The code is tested, but these facts need a live deploy. Therefore we record the date, the command and its output for each one.
+The code is tested, but these facts need a live deploy. Record the date, the command and its output for each one.
 
 | # | Check | What proves it | Checked on | Result |
 |---|---|---|---|---|

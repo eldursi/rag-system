@@ -8,9 +8,9 @@
 
 ## Context
 
-`rag-system` shares 1 AWS account in eu-west-1 with another project, which is why every stack name starts with `Rag`. Because AWS groups spend by account unless we tell it otherwise, we label our resources with a cost-allocation tag, a label that lets AWS group spend.
+`rag-system` shares 1 AWS account in eu-west-1 with another project, which is why every stack name starts with `Rag`. A cost-allocation tag is a label on a resource that lets AWS group spend.
 
-An AWS budget with no filter measures the whole account. In a shared account, the other project's spend can therefore push the daily budget over its limit and trip the kill switch, which stops `/query`. This failure has no upper bound and is outside our control.
+An AWS budget with no filter measures the whole account. In a shared account, the other project's spend can push the daily budget over its limit and trip the kill switch, which stops `/query`. This failure has no upper bound and is outside our control.
 
 A filter on the tag removes that coupling, but it adds a prerequisite that fails silently. An operator must activate `project` as a cost-allocation tag in the Billing console. Until then, the filter matches no spend, so the budgets never reach 100 % and the money backstop does nothing, with no alarm and no error.
 
@@ -28,7 +28,7 @@ We tag every resource with `project = rag-system` and filter both budgets on tha
 3. **Both budgets filter on it.** The monthly budget (the automatic stop) and the daily budget (alert only) both carry the tag filter. A budget with no filter is not supported.
 4. **Pinned.** An architecture test checks the filter on both budgets.
 
-The anomaly monitor depends on the account type, because AWS allows a tag-based anomaly monitor only in the management account. If the deployment sets the organization management account context, the monitor watches `project = rag-system`. Otherwise, which is the default, it watches AWS services across the whole account, so it also sees the other project's spend. In both cases it only alerts and never sets the Spend stop.
+The anomaly monitor depends on the account type. AWS allows a tag-based anomaly monitor only in the management account. If the deployment sets the organization management account context, the monitor watches `project = rag-system`. Otherwise, which is the default, it watches AWS services across the whole account, so it also sees the other project's spend. In both cases it only alerts and never sets the Spend stop.
 
 The real-time layers, the daily cap and the kill switch, do not depend on the tag.
 

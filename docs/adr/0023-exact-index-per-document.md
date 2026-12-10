@@ -9,7 +9,7 @@
 
 An exact index would let us find a document by its identifier, and it would let answers show up to 3 related links for each identifier. We proposed to build it in DynamoDB, so that each document owns its own rows in the table. The query Lambda would only read it with a strongly consistent query, never with a scan, and it would return the links in sort-key order.
 
-Hybrid retrieval already finds exact identifiers, because each question runs 1 S3 Vectors query that has a vector part and a keyword (BM25) part. In a dev test on 25 Evaluation set cases, the keyword part raised exact-identifier recall@1 from 4 to 5 and recall@5 from 7 to 8. The exact index would therefore add only optional related links. In return it would cost us a fourth table, rows that each document owns, repair work whenever a document changes, and a `Query` permission for the query Lambda.
+Hybrid retrieval already finds exact identifiers. Each question runs 1 S3 Vectors query that has a vector part and a keyword (BM25) part. In a dev test on 25 Evaluation set cases, the keyword part raised exact-identifier recall@1 from 4 to 5 and recall@5 from 7 to 8. The exact index would add only optional related links. In return it would cost us a fourth table, rows that each document owns, repair work whenever a document changes, and a `Query` permission for the query Lambda.
 
 ## Decision
 

@@ -1,6 +1,6 @@
 # Alternatives and cost
 
-This page is for the owner who judges the engine choice and the cost. Because the owner has to weigh the engine against the options and against the money it spends, the page answers 3 questions:
+This page is for the owner who judges the engine choice and the cost. It answers 3 questions:
 
 1. Why did we build on a Bedrock Knowledge Base with S3 Vectors, and not on one of the AWS options?
 2. What does a question cost, and what limits stop the spend?
@@ -46,7 +46,7 @@ Reviews:
 - [Why not native AWS](../research/why-not-native-aws-2026-11-25.md).
 - [Why not X](../research/why-not-x-and-aws-samples-2026-11-25.md).
 
-We compare ourselves with the AWS options on 2 layers (INFERRED). On the policy layer we are stronger than any AWS reference design, because we cite or refuse, show the index age on every answer, hold a hard cost cap and keep an audit record. On the retrieval layer we are closer to the managed option, because we run hybrid search on the S3 Vectors index itself. A reranker runs only when a reranker model is configured, and none is configured by default.
+We compare ourselves with the AWS options on 2 layers (INFERRED). On the policy layer we are stronger than any AWS reference design. We have cite or refuse, the index age on every answer, a hard cost cap and an audit record. On the retrieval layer we are closer to the managed option. We have hybrid search on the S3 Vectors index itself. A reranker runs only when a reranker model is configured, and none is configured by default.
 
 AWS's decision guide says to try Amazon Q Business first, then Bedrock Knowledge Bases, then a custom build. VERIFIED We sit between options 2 and 3. The table below gives the reason for each step away from Q Business. The setting that turns the reranker on is `rerankerModelArn`.
 
@@ -62,14 +62,12 @@ AWS's decision guide says to try Amazon Q Business first, then Bedrock Knowledge
 
 Also checked: Amazon Kendra is closed to new customers. VERIFIED
 
-**What would change the decision.** Only the owner reopens a closed option. Since we chose the engine to own the vector store, the Managed KB reopens only if the owner drops that rule. An agent loop is a separate question, and it reopens only with Evaluation set evidence and a new ADR. The closures are recorded as [D-149](../decision-log.md#d-149) and [D-142](../decision-log.md#d-142).
+**What would change the decision.** Only the owner reopens a closed option. The Managed KB reopens only if the owner drops the "own S3 vector bucket" rule. An agent loop is a separate question, and it reopens only with Evaluation set evidence and a new ADR. The closures are recorded as [D-149](../decision-log.md#d-149) and [D-142](../decision-log.md#d-142).
 
 ### Accuracy evidence
 
-The evidence is thin, so we state what each source measured and where it stops.
-
 - Anthropic measured 49 % fewer failed retrievals with contextual embeddings plus keyword search. With reranking added, it was 67 %. VERIFIED Their datasets, 2024, not ours.
-- Our exact-ID lookup is retired. Therefore their example failure ("Error code TS-999") now depends on the keyword (BM25) part of hybrid search, which matches the identifier in the page text. REPO
+- Our exact-ID lookup is retired. Their example failure ("Error code TS-999") now depends on the keyword (BM25) part of hybrid search, which matches the identifier in the page text. REPO
 - We compared semantic with hybrid search on our index, in dev, over 25 Evaluation set cases. Recall@12 is equal in every category. Exact-identifier recall@1 goes from 4 to 5, and recall@5 from 7 to 8. No A/B script is kept. REPO
 - We have no measured comparison of 2 engines. The ADR for the engine choice lists this as an accepted risk. The real-corpus Evaluation set and the comparison tickets close it. The set is a Deployer step. REPO
 
@@ -85,7 +83,7 @@ Where it lives:
 
 This projection covers the answer path, which is 1 `Converse` call over a hybrid search. We take the prices from the AWS Price List API for eu-west-1 at list price, with no free tier and no discount.
 
-The production model is configuration, and it is still the placeholder `replace-me` in the production settings. Therefore this projection uses Claude Haiku 4.5 on the `eu.` profile, as in dev.
+The production model is configuration, and it is still the placeholder `replace-me` in the production settings. This projection uses Claude Haiku 4.5 on the `eu.` profile, as in dev.
 
 Where it lives: D-203 (the `Converse` path), `GetProducts` (the Price List API call), `context.modelArn` in `deployment/production.json`.
 
@@ -185,7 +183,7 @@ Some items are not in the total:
 - Audit records: in dev, answered records are at most 1,664 bytes (23 records), refused records at most 1,449 bytes
   (25 records). So the 1,764-byte refusal above is larger than every dev record, and an answered record is not
   larger than it (live dev: `/rag/audit-retrieval`, 62 records).
-- Bedrock model invocation logging. It is off unless context `invocationLogging=on` (D-153). In dev it is off, because `GetModelInvocationLoggingConfiguration` returns no configuration (live dev).
+- Bedrock model invocation logging. It is off unless context `invocationLogging=on` (D-153). In dev it is off. `GetModelInvocationLoggingConfiguration` returns no configuration (live dev).
 
 ### Cost a month at the production cap
 
@@ -198,7 +196,7 @@ The cap is 125 questions a day (`dailyCap`, `deployment/production.json`): 3,750
 
 The real cost is lower, because real questions and answers are far shorter than the maximum. The recorded answers were 142 to 641 characters. A measured typical cost needs the token counts that Bedrock reports per call, and that measurement is outstanding.
 
-The production monthly budget is 263 USD. The first-question upper bound stays below it, but the follow-up upper bound at the 6-turn window does not, because it is 367 USD. If real follow-ups came near this bound, the Spend stop would stop answers at 100 % of the budget.
+The production monthly budget is 263 USD. The first-question upper bound stays below it, but the follow-up upper bound at the 6-turn window does not: it is 367 USD. If real follow-ups came near this bound, the Spend stop would stop answers at 100 % of the budget.
 
 Where it lives: `monthlyBudgetUsd` (the budget), D-273 (the 6-turn window and the Spend stop).
 
@@ -257,7 +255,7 @@ What is still missing:
 
 ## Sync resilience
 
-A failed sync step must not leave the documents stale or half-written. The sync runs twice a day ([times](architecture.md#the-ingestion-path-end-to-end)), and it retries transient source errors in 4 attempts, with a 180 s wait budget per importer call. Failure handling per step is in [failure modes](failure-modes.md) and the [architecture reference](architecture.md). The limits at company size are in [sync path at company size](non-functional-requirements.md#sync-path-at-company-size). The `project` metadata budget and the 48-hour index warning are in the [non-functional requirements](non-functional-requirements.md).
+The sync runs twice a day ([times](architecture.md#the-ingestion-path-end-to-end)), and it retries transient source errors in 4 attempts, with a 180 s wait budget per importer call. Failure handling per step is in [failure modes](failure-modes.md) and the [architecture reference](architecture.md). The limits at company size are in [sync path at company size](non-functional-requirements.md#sync-path-at-company-size). The `project` metadata budget and the 48-hour index warning are in the [non-functional requirements](non-functional-requirements.md).
 
 2 live checks in dev, run against the source mock, show that a failure stays inside 1 source or 1 job:
 

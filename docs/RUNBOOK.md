@@ -16,8 +16,7 @@
 > are the importer Lambdas, and `IndexSourceFinaliseFn` is the FinaliseResult Lambda.
 
 This page explains how we run the deployed system, from a deploy and a quick check through incidents to teardown.
-We wrote it for a development deployment in the AWS Region eu-west-1 (Ireland). It records no account ids or URLs,
-because those change with each deployment, so read them from the outputs of your own stacks. A stack is one group of AWS
+We wrote it for a development deployment in the AWS Region eu-west-1 (Ireland). It records no account ids or URLs, so read them from the outputs of your own stacks. A stack is one group of AWS
 resources that CloudFormation deploys together. First-time setup is in `DEPLOYER.md`. The account-sharing rule below applies to the dev
 account only. The commands assume this setup:
 
@@ -34,7 +33,7 @@ export AWS_REGION=eu-west-1 AWS_DEFAULT_REGION=eu-west-1
 2 stacks run: `RagIngestionStack` (ingestion) and `RagRetrievalStack` (answering). The ids change on each recreate, so we read them live from the stack outputs. The [services page](system/services.md#stacks) lists what each stack owns.
 
 ## Deploy a change
-Production goes only through GitLab CI, and [`DEPLOYER.md`](deployer-guide.md) section 4 describes that path. A dev account uses the laptop script only, as [deploy from a laptop](deploy-dev-from-a-laptop.md) describes. The script always passes the model ARN, because without it every `/query` gets HTTP 502. After a deploy, we run the quick check below.
+Production goes only through GitLab CI, and [`DEPLOYER.md`](deployer-guide.md) section 4 describes that path. A dev account uses the laptop script only, as [deploy from a laptop](deploy-dev-from-a-laptop.md) describes. The script always passes the model ARN. Without it every `/query` gets HTTP 502. After a deploy, we run the quick check below.
 
 Where it lives: the script is `./scripts/deploy-dev.sh`, the setting is `modelArn`, and the reason is in the guide section "Why `deploy-dev.sh` is the only laptop path".
 
@@ -100,7 +99,7 @@ and the chat shows the title "Paused: spending limit". Two budgets watch the spe
   engages the switch by itself, through the Budget watcher Lambda.
 - The daily budget (`dailyBudgetUsd`, default 20 USD) and the Cost Anomaly subscription only send an
   alert to OpsAlerts, the shared notification topic for the Owner.
-- The Owner must reset the switch by hand to resume.
+- You must reset the switch by hand to resume.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 200, "nodeSpacing": 30, "rankSpacing": 26}}}%%
@@ -170,7 +169,7 @@ done
 
 Stop if reading a schedule fails. Keep each temporary file until you re-enable that schedule, then remove it.
 
-**Effects of a stop part-way.** A stop leaves some state behind, and the first item is the source lock, which is the claim that one run holds on one source.
+**Effects of a stop part-way.** A stop leaves some state behind. The source lock is the claim that one run holds on one source.
 
 - The source lock stays in place until a later schedule recovers it (see "Concurrent-sync safety").
   - A stopped ImportSource run: the source is skipped until the lock's expiry plus 960 s, about 12 h 46 min after that run started.
@@ -182,10 +181,10 @@ Stop if reading a schedule fails. Keep each temporary file until you re-enable t
 
 > **Engage the switch by hand. Do not wait for the automatic path.**
 
-The command requires access to the correct table and a successful DynamoDB write, so we read the item back
+The command requires access to the correct table and a successful DynamoDB write. Read the item back
 with the check above. If the write or read fails, stop and report the AWS error.
 
-The automatic path does not work at first, because the budget filters on a cost-allocation tag. Until someone **activates** the `project` tag in Billing,
+The automatic path does not work at first. The budget filters on a cost-allocation tag. Until someone **activates** the `project` tag in Billing,
 that filter matches **no spend**. Then the alarm never fires, and the Budget watcher never runs.
 Activation is not retroactive and takes up to 48 hours. We cannot activate the tag before the
 first deploy, because the tag key appears only after a tagged resource exists.
@@ -207,7 +206,7 @@ Instead, the answer carries `index: { updatedAt, stale, partial }`, and the user
 - It does not promise to cancel a request that is already running.
 - It is an Owner action, not an HTTP endpoint.
 
-**"Verified" has a precise meaning.** Before we resume answers after a removal, we need to know when an index counts as current, and that depends on how a source run ends. The way a run ends decides its last complete sync:
+**"Verified" has a precise meaning.** How a source run ends decides its last complete sync:
 
 ```mermaid
 stateDiagram-v2
@@ -230,7 +229,7 @@ stateDiagram-v2
   `COMPLETE` with zero document failures, and the importer reported a complete import. (The importer is
   the code that copies documents from the source into S3.)
 - **A listed file could not be read.** The run indexes what it could read and leaves the last complete sync alone.
-  It sends no email, because the indexing job runs and releases the source lock with no freshness change.
+  It sends no email. The indexing job runs and releases the source lock with no freshness change.
   This repeats for at most 2 runs. In the 3rd failed run, the importer holds the file back, and the import then counts
   as complete, with `partial: true` (see "A document is held back" below).
   The source freshness alarm fires after about 22 hours. After `indexWarnAfterHours` (default 48), the index
@@ -239,7 +238,7 @@ stateDiagram-v2
   and sends 1 email. See [Sync failure emails](#sync-failure-emails).
 - **A project or space cannot be listed at all.** Examples are a 404, a 403, or a revoked token for 1 project.
   The project or space is marked unreadable and keeps every document. The run completes, and the last complete sync advances with
-  `partial: true`. Its old text keeps answering with `stale: false`, so only
+  `partial: true`. Its old text keeps answering with `stale: false`. Only
   `index.partial` and `StaleProjects-<source>` show the problem.
 - **A document is held back.** A document is held back when it is not UTF-8 text, when its metadata file is over the size cap, or when it failed to read in 3 runs.
   The run completes, and the last complete sync advances with `partial: true`. Retrieval drops that document (see the table above).
@@ -278,7 +277,7 @@ The cleanup Lambda writes 3 kinds of log lines, and each one has a fixed meaning
 - `<source> cleanup deferred scope <scope>`: another call holds the live owner mark of the scope. Cleanup skips it and the run ends with
   `CleanupDeferred` (see [Sync failure emails](#sync-failure-emails)). The next scheduled import cleans it.
 - `<source> cleanup ignores state key <key>`: a file under `ingestion-state/<source>/` has a name that no scope writes. Cleanup does not
-  touch it, so delete it by hand.
+  touch it. Delete it by hand.
 - A removed scope whose state file is corrupt stops the cleanup with `StateCorruptError`. Reset that scope ("Reset 1 scope").
 
 **Urgent removal of a project, space or file:**
@@ -339,7 +338,7 @@ pnpm run content-pause resume --table "$SYSTEM_STATE_TABLE" --by <your-name> \
 ```
 
 We have tested the current code only on a development machine, and we have not run it in the destination
-account. Therefore we keep the pause set until a live drill in the destination account proves the removal for each source.
+account. Keep the pause set until a live drill in the destination account proves the removal for each source.
 
 **Read the latch directly.** A latch is a saved on/off flag that stays set until someone clears it.
 This check works from any machine, and we run it after any table replacement (see Rollback). Empty output
@@ -355,8 +354,8 @@ aws dynamodb get-item --table-name "$SYSTEM_STATE_TABLE" \
 ```
 
 **Confirm that the pause took effect.** While the pause is set, `/query` returns **HTTP 503
-`content/paused`** on every request. We check for that code and no other, because checking for the wrong one during an
-incident makes us wrongly decide that a working control has failed. The table shows the code, title and text of each state that a user can see.
+`content/paused`** on every request. We check for that code. If we check for the wrong one during an
+incident, we wrongly decide that a working control has failed. The table shows the code, title and text of each state that a user can see.
 
 | What is on | HTTP | `kind` | UI title | Text the user reads |
 |---|---|---|---|---|
@@ -385,7 +384,7 @@ The refusal text is `REFUSAL_TEXT`, and the counting of a judged non-answer is d
 
 - **A project or space becomes private, archived or unreadable to the token.** The importer marks it unreadable and keeps its
   documents, which every employee can read. An alarm names it, and a log line gives the reason.
-  A reason with HTTP 401, 403 or 404 can be an access revocation, so we ask the content owner the same day.
+  A reason with HTTP 401, 403 or 404 can be an access revocation. We ask the content owner the same day.
   If the project or space is not readable by all employees, we remove it from the configured list and deploy.
   The next import's cleanup then deletes its documents, metadata files and state file (cleanup by prefix), and the next ingestion job removes its vectors.
   When the text must go before that, we use the urgent page removal procedure first.
@@ -400,7 +399,7 @@ The list settings are `gitlabProjects` and `confluenceSpaces`.
 The readability rule is ADR-0010. D-74 and D-261 record the decision to keep an unreadable scope.
 
 ## Cost cap
-The system limits the number of questions for the whole organisation each day (UTC day: Coordinated Universal Time). The cap protects the budget, because every admitted question starts paid work.
+The system limits the number of questions for the whole organisation each day (UTC day: Coordinated Universal Time).
 
 | Setting | Default | Dev | Production | Where you set it |
 |---|---|---|---|---|
@@ -426,14 +425,14 @@ The quick-check script, the live evaluation and the opt-in scheduled evaluation 
 **Rotation.** Each Lambda execution environment reads the secret once, when it starts cold, and
 keeps that value until the environment is recycled. After `put-secret-value`, the warm environments
 (the ones that are already running) still accept only the old value, and new environments accept only
-the new value. Therefore we expect 403 errors until every warm environment has recycled and Backstage holds the
+the new value. Expect 403 errors until every warm environment has recycled and Backstage holds the
 new value. (Backstage is the developer portal that shows the chat.) AWS states no exact maximum life for a
 warm environment, but Lambda ends each one "every few hours", even under constant use (AWS docs: Understanding the Lambda execution environment lifecycle, https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtime-environment.html). Right after `put-secret-value`, we set the new `rag.sharedSecret` in
 Backstage and restart its backend. We plan a rotation as a short outage of the chat.
 
-Session ids are signed with a key derived from this secret, so the same delay affects them. Until a warm environment recycles,
+Session ids are signed with a key derived from this secret. Until a warm environment recycles,
 it still accepts session ids signed under the old secret. After the rotation, a conversation that was open before
-it starts a new session instead of continuing. The window has no fixed length, because the secret has no cache
+it starts a new session instead of continuing. The window has no fixed length: the secret has no cache
 TTL, only the life of the environment.
 
 ```mermaid
@@ -583,7 +582,7 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
     - The [failure modes error overview](system/failure-modes.md#error-overview) shows what each failure returns.
 
   **Feedback emails.** A new thumbs-down sends 1 email to `OpsAlerts`, the alarm inbox.
-  The email subject is always "AWS Notification Message", so a mail rule must match `"report": "thumbs-down"` in the body. The decision is D-270.
+  The email subject is always "AWS Notification Message". A mail rule can match `"report": "thumbs-down"` in the body. The decision is D-270.
 
 
   <div role="region" aria-label="A thumbs-down flows to the alarm inbox. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
@@ -630,8 +629,8 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
 
   **A refusal with the block text.** A user who sees the title "Outside what I can answer" above the text
   "I can't help with this request." met a guardrail block, not a missing answer. The audit record has `outcome: refused` and a step `guardrail-intervened/input`, which means the question was
-  blocked as a prompt attack or as harmful content. A fair question that was blocked is a false positive, so we read the
-  `queryText` and then change the filter strength. A deploy cuts a new guardrail version. No alarm fires for
+  blocked as a prompt attack or as harmful content. A fair question that was blocked is a false positive. Read the
+  `queryText`, then change the filter strength. A deploy cuts a new guardrail version. No alarm fires for
   one block, but `ObservabilityRefusalRateAlarm` fires when many questions are refused.
 
   Where it lives: the strengths are `INPUT_CONTENT_FILTERS` and `PROMPT_ATTACK_STRENGTH` in `infra/constructs/query-guardrails.ts`.
@@ -677,7 +676,7 @@ From a gap to a fix:
 - The answer is missing from the docs: send the question to the Content owner of the project or space. The Content owner adds or fixes the page. The next sync indexes it.
 - The page exists but the system still refuses: add an evaluation set case for the question and look at retrieval. The evaluation set is `eval/evaluation_set.json`.
 
-Privacy: the result shows question text, so we read it in the console only and do not copy it into email, chat or a file.
+Privacy: the result shows question text. Read it in the console only. Do not copy it into email, chat or a file.
 The log group keeps records for 1 month. The report has no schedule, export or dashboard widget.
 
 ## Operational-readiness drill (destination account only)
@@ -710,7 +709,7 @@ deliberately rejects the checked-in recipient `replace-me@example.invalid` befor
 
 ## Concurrent-sync safety - read before any manual ingestion
 
-Two runs must never write to the same source at the same time, so each source has 1 source lock. The lock is a record in SystemStateTable that names its owner,
+Each source has 1 source lock. The lock is a record in SystemStateTable that names its owner,
 either an import run or an index run. 1 hold lasts from the import to the
 end of its indexing job.
 
@@ -800,7 +799,7 @@ aws dynamodb get-item --table-name "$SYSTEM_STATE_TABLE" \
   --key '{"pk":{"S":"lock#gitlab"}}' --consistent-read
 ```
 
-**Limit: a very large cleanup.** The cleanup of removed projects or spaces has no call cap, so a very large cleanup can
+**Limit: a very large cleanup.** The cleanup of removed projects or spaces has no call cap. A very large cleanup can
 reach the Step Functions 25,000-event history limit. The run then fails, sends no index request and does not release.
 Saved progress survives, and the next schedule resumes it after the lock expiry and the drain.
 This run sends no email. The owner accepted that risk ([D-287](decision-log.md#d-287)), and "Accepted risk: a failed sync with no email" below describes it.
@@ -972,7 +971,7 @@ Where it lives: the folder is `sample-corpus/`, the files are `sample-corpus/**/
 - **API URL change.** No other endpoint exists to roll back to. When the API URL changes, we update `rag.apiBaseUrl` in the Backstage host config, as `frontend/packages/backstage-plugin-rag/README.md` describes.
 - **Corpus and ingestion state.** The next sync brings the S3 objects and the sync state
   forward to the correct state. If we doubt the integrity of the corpus, we set the Content pause
-  first, because it blocks every answer (see above). Then we investigate, and answering stays closed until we resume it
+  first (it blocks every answer, see above). Then we investigate, and answering stays closed until we resume it
   on purpose. We test the snapshot and rebuild procedure that we really plan to rely on.
 - **How to recover each table.** Production uses point-in-time recovery (PITR: a
   continuous DynamoDB backup that restores a new table to an earlier moment) for `FeedbackTable`
@@ -994,7 +993,7 @@ Where it lives: the folder is `sample-corpus/`, the files are `sample-corpus/**/
   | Content pause | SystemStateTable, `pk='content-pause'` | answering allowed |
   | Spend stop | SystemStateTable, `pk='spend-stop'` | `/query` spend allowed |
 
-  This default is correct, because a fresh deploy has never written either row, and both latches
+  This default is correct. A fresh deploy has never written either row, and both latches
   block on a malformed row. It is also why a missing row after a REBUILD is
   dangerous, because nothing reports an error. The cause is usually a `cdk diff` that shows a
   **replacement**, not a manual delete. `RETAIN` keeps the old table and gives us a new empty one.
@@ -1005,7 +1004,7 @@ Where it lives: the folder is `sample-corpus/`, the files are `sample-corpus/**/
 ## Known operational caveats
 - **A metadata file that is too large is excluded before it reaches Bedrock.** The alarms
   `GitLabImportHeldBackAlarm` and `ConfluenceImportHeldBackAlarm` fire, and answers carry
-  `index.partial: true`. The cause is usually a long **URL or title**, so we **fix it at the source**: we shorten the
+  `index.partial: true`. The cause is usually a long **URL or title**. **Fix it at the source.** We shorten the
   title or path, or remove that document from the configured scope. The cap is 1 KB and 35 keys per vector, and the importer holds a document back at 921 bytes and 30 keys.
   The rule is in `AGENTS.md` under "Cannot change in place", and `ingestion/tests/metadata-size-budget.test.ts` tests the margin.
 - **Dev reset.** Some settings of the Knowledge Base and the index can be set only once, and changing them means destroying and recreating the resources.

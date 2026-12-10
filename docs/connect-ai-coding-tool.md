@@ -9,8 +9,7 @@ version `2025-03-26` only. It offers 1 tool, `ask_the_docs`, with 1 input, `text
 
 ## How the gateway reaches the documents
 
-A coding tool does not search the documents itself. It hands the question to the gateway, and the gateway passes it
-on to the same query path that every other client uses:
+The gateway passes the question on to the query API:
 
 1. The coding tool calls `ask_the_docs` on the AgentCore Gateway.
 2. The gateway sends the question to the API Gateway REST API at `POST /query`.
@@ -18,8 +17,8 @@ on to the same query path that every other client uses:
 4. The answer path applies its grounding checks and returns an answer with citations, or a refusal.
 
 The Bedrock Knowledge Base indexes the source documents into S3 Vectors, but the gateway does not call the
-Knowledge Base directly. Because the gateway goes through the API path, the existing audit, freshness and
-question-limit controls apply to it as well.
+Knowledge Base directly. The API path also applies the existing audit, freshness and
+question-limit controls.
 
 A company gateway could expose the same `POST /query` endpoint. However, its authentication and corpus access
 require an approved company design, and the test gateway is not that production design.
@@ -65,8 +64,6 @@ If the command prints nothing, no gateway exists in that account. Ask a develope
 **Kiro.** Put the same JSON in `.kiro/settings/mcp.json`. The Kiro docs give this path and a `url` field for a remote server (Kiro docs: MCP configuration, https://kiro.dev/docs/mcp/configuration/). The owner has not tested Kiro `[VERIFY: needs a test in Kiro]`.
 
 ## Limits
-
-The test gateway is a convenience for developers, so it carries limits that a production gateway would not.
 
 - Dev only. A production build refuses the gateway.
 - There is no sign-in. Anyone with the URL can ask. This is the same accepted risk as API mode `none`.

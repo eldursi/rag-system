@@ -14,8 +14,6 @@ global services that the regional stacks use.
 
 ## Stacks
 
-We split the system into 2 stacks that always deploy, plus 1 optional stack for the documentation site.
-
 | Stack (CFN name) | Built by | Role |
 |---|---|---|
 | `RagIngestionStack` | `infra/ingestion-stack.ts` | Ingestion - corpus, importers, **S3 Vectors KB**, the 2 sync machine definitions (ImportSource, IndexSource), their schedules and the index request queue, shared ops SNS |
@@ -35,7 +33,7 @@ The services below are numbered so that other pages can point at them. We group 
 
 ### 1. Amazon Bedrock — Knowledge Bases (the vector store)
 
-The system finds documents through a classic `VECTOR` Bedrock Knowledge Base that keeps its vectors in Amazon S3 Vectors. We declare every part of it as a native CloudFormation resource, in `infra/constructs/s3-vectors-kb-construct.ts`.
+The system has a classic `VECTOR` Bedrock Knowledge Base backed by Amazon S3 Vectors. We declare every part of it as a native CloudFormation resource, in `infra/constructs/s3-vectors-kb-construct.ts`.
 
 | Logical ID | Resource | Detail |
 |---|---|---|
@@ -47,9 +45,9 @@ The system finds documents through a classic `VECTOR` Bedrock Knowledge Base tha
 | `CorpusDataSource-gitlab` | `AWS::Bedrock::DataSource` | name `rag-s3v-kb-s3-gitlab-sem`, inclusion prefix `gitlab/` |
 | `CorpusDataSource-confluence` | `AWS::Bedrock::DataSource` | name `rag-s3v-kb-s3-confluence-sem`, inclusion prefix `confluence/` |
 
-We use 1 data source per prefix, because the classic S3 data source accepts at most 1 inclusion prefix. Both data sources use `dataDeletionPolicy: DELETE`, which deletes their data when we remove them, and `SEMANTIC` chunking (`maxTokens: 512`, `bufferSize: 1`, `breakpointPercentileThreshold: 95`). Chunking cannot change in place after we create a data source. A chunking change must therefore also change the `-sem` name suffix. [ADR-0021](../adr/0021-semantic-chunking-on-both-kb-data-sources.md) holds the reasons.
+We use 1 data source per prefix, because the classic S3 data source accepts at most 1 inclusion prefix. Both data sources are configured with `dataDeletionPolicy: DELETE` and use `SEMANTIC` chunking (`maxTokens: 512`, `bufferSize: 1`, `breakpointPercentileThreshold: 95`). Chunking cannot change in place after we create a data source. A chunking change must also change the `-sem` name suffix. [ADR-0021](../adr/0021-semantic-chunking-on-both-kb-data-sources.md) holds the reasons.
 
-The system has **no OpenSearch Serverless collection, no Aurora/pgvector and no Pinecone**. S3 Vectors is the vector store, which is why a deploy needs no OpenSearch and no reranker credential. Hybrid search (keyword plus vector) runs on the S3 Vectors index itself, through `QueryVectors`. The optional Rerank step is a Bedrock API call under the query role, so it adds no separate store or credential. `docs/13_connecting_data_sources.md` states the same.
+The system has **no OpenSearch Serverless collection, no Aurora/pgvector and no Pinecone**. S3 Vectors is the vector store, and a deploy needs no OpenSearch and no reranker credential. Hybrid search (keyword plus vector) runs on the S3 Vectors index itself, through `QueryVectors`. The optional Rerank step is a Bedrock API call under the query role, not a separate store or credential. `docs/13_connecting_data_sources.md` states the same.
 
 ### 2. Amazon Bedrock — Guardrails
 
@@ -71,11 +69,11 @@ Both guardrails live in `infra/constructs/query-guardrails.ts`.
 
 ### 3. Amazon Bedrock — Agent Runtime & Runtime APIs
 
-The query Lambda and the sync machines call a small set of Bedrock runtime APIs, and we avoid the managed ones that hide the steps.
+The query Lambda and the sync machines call a small set of Bedrock runtime APIs.
 
 We do not call `RetrieveAndGenerate`, and we do not call the Knowledge Base `Retrieve` API either. Retrieval is the hybrid `QueryVectors` call, which keeps a `$ne` filter on `deprecated` for freshness.
 
-Answers run through `Converse`, and it is the only answer path. It carries the input-output guardrail. A follow-up question adds 1 more `Converse` call that rewrites the question, using `NON_ANSWER_CHECK_MODEL_ARN` and otherwise `MODEL_ARN`. `Rerank` runs only when `rerankerModelArn` is set. It uses a client pinned to eu-central-1, because eu-west-1 has no Rerank. The action `bedrock:Rerank` has no resource type, so the query role gets it on `*`, and only when a reranker is set. Each request also makes 1 `InvokeModel` call to embed the question with the Knowledge Base embedding model.
+`src/implementations/bedrock/converse-generation.ts` is the only answer path. It calls `Converse` and `Rerank`, and `Converse` carries the input-output guardrail. A follow-up question adds 1 more `Converse` call that rewrites the question, using `NON_ANSWER_CHECK_MODEL_ARN` and otherwise `MODEL_ARN`. `Rerank` runs only when `rerankerModelArn` is set. It uses a client pinned to eu-central-1, because eu-west-1 has no Rerank. The action `bedrock:Rerank` has no resource type, so the query role gets it on `*`, and only when a reranker is set. Each request also makes 1 `InvokeModel` call to embed the question with the Knowledge Base embedding model.
 
 Indexing uses the ingestion job APIs. Bedrock allows 1 active ingestion job across the Knowledge Base. When `StartIngestionJob` fails with a `ConflictException`, a `ServiceQuotaExceededException` or a `ThrottlingException`, we retry it 3 times, 300 s apart. If the start still fails, the `FinaliseResult` step decides the outcome. Before a recovery or a release, the acceptance Lambda and `FinaliseResult` each run 1 complete inspection of the active jobs with `ListIngestionJobs` and the filter `STATUS`. There is no job search by description. When the lock record names a job (`indexJobId`), the acceptance Lambda reads that job with `GetIngestionJob` instead.
 
@@ -100,7 +98,7 @@ We keep the documents, the state files and the docs site in S3.
 
 ### 5. Amazon S3 Vectors
 
-S3 Vectors is the vector database of the system, and §1 lists its resources. The query Lambda calls `QueryVectors` on the index directly. Each call sends the question vector together with a full-text search on the text field, and S3 Vectors fuses the 2 result lists with RRF. The call filters out `deprecated` pages. While the full-text field is `BUILDING`, the query runs with vectors only, and the audit record says `hybridFallback: true`.
+S3 Vectors is the vector database of the system, and §1 lists its resources. The query Lambda calls `QueryVectors` on the index directly. Each call sends the question vector together with a full-text search on the text field, and S3 Vectors fuses the 2 result lists with RRF. The call filters out `deprecated` pages. While the full-text field is `BUILDING`, the call runs with vectors only, and the audit record says `hybridFallback: true`.
 
 Before a production deploy, `deploy:review` reads the index mode with the SDK (`GetIndex`). It refuses a production index that is not `ENHANCED`.
 
@@ -122,13 +120,13 @@ We use 3 tables, all `PAY_PER_REQUEST`. Each has the partition key `pk` (string)
 
 ### 7. AWS Lambda
 
-We run the query API, the importers, the sync helpers and a few opt-in or CDK-provided functions on Lambda. The 2 importers are 2 `SourceImportConstruct`s with the ids `GitLabImport` and `ConfluenceImport`, and each builds its Lambda with `addImportLambda` (`infra/constructs/import-lambda.ts`). Because of how the construct ids grew, the logical IDs of the Lambdas, log groups and alarms carry `Export` and `Ingest` names.
+We run the query API, the importers, the sync helpers and a few opt-in or CDK-provided functions on Lambda. The 2 importers are 2 `SourceImportConstruct`s with the ids `GitLabImport` and `ConfluenceImport`, and each builds its Lambda with `addImportLambda` (`infra/constructs/import-lambda.ts`). The construct ids, and so the logical IDs, of the Lambdas, log groups and alarms carry `Export` and `Ingest` names.
 
 | Logical ID | Runtime | File | Purpose |
 |---|---|---|---|
 | `QueryApi/QueryFn` | `NODEJS_24_X`, 25 s, 512 MB, reserved concurrency 20 | `infra/constructs/query-api-construct.ts` → `src/implementations/serving/entry.ts` | The composed app: `/query` + `/feedback`; its application deadline reserves 4 seconds for auditing. |
 | `CostControl/BudgetWatcher` | `NODEJS_24_X`, 30 s | `infra/constructs/cost-control-construct.ts` → `infra/lambdas/budget-watcher/index.ts` | Validated Budgets notification → writes the Spend stop item |
-| `GitLabImport/Fn` | `NODEJS_24_X`, 15 min (`SYNC_TIMING.importerLambdaTimeout`), 512 MB, reserved concurrency from `sourceImport.gitlab.concurrency` (default 1) | `infra/constructs/source-import-construct.ts` (`SourceImportConstruct`, source `gitlab`) → `ingestion/handlers/gitlab-import.ts` | GitLab importer (the construct id is `ImportFn`), invoked by each project child of ImportSource (`ImportBatch`, `ingestion/core/scope-worker.ts`). Saves the state file after every batch of 25 documents and returns `more`, `retry`, `complete` or `failed` |
+| `GitLabImport/Fn` | `NODEJS_24_X`, 15 min (`SYNC_TIMING.importerLambdaTimeout`), 512 MB, reserved concurrency from `sourceImport.gitlab.concurrency` (default 1) | `infra/constructs/source-import-construct.ts` (`SourceImportConstruct`, source `gitlab`) → `ingestion/handlers/gitlab-import.ts` | GitLab importer (the construct id is `Fn`), invoked by each project child of ImportSource (`ImportBatch`, `ingestion/core/scope-worker.ts`). Saves the state file after every batch of 25 documents and returns `more`, `retry`, `complete` or `failed` |
 | `ConfluenceImport/Fn` | `NODEJS_24_X`, 15 min, 512 MB, reserved concurrency from `sourceImport.confluence.concurrency` (default 1) | `infra/constructs/source-import-construct.ts` (source `confluence`) → `ingestion/handlers/confluence-import.ts` | Confluence page importer, invoked the same way when spaces are configured |
 | `GitLabImport/Cleanup/Fn`, `ConfluenceImport/Cleanup/Fn` | `NODEJS_24_X`, 15 min, 512 MB | `infra/constructs/cleanup-source-construct.ts` → `ingestion/handlers/cleanup-removed-content.ts` | `CleanupRemovedContent`: removes the documents and the state file of projects and spaces that are not configured for import, by prefix. Returns `done` or `more`, and `deferred`: the number of removed scopes skipped because another call holds a live owner mark. No round cap |
 | `IndexSource/Consumer` | `NODEJS_24_X`, 30 s | `infra/constructs/index-source-construct.ts` → `ingestion/handlers/index-consumer.ts` | Reads 1 index request from SQS (batch 1) and starts the IndexSource run `<source>-<import id>` |
@@ -184,9 +182,9 @@ Alarms tell the Owner when a sync, an answer path or the cost guard needs attent
   `CostControlSpendStopSetAlarm`, `FeedbackNotifyDlqAlarm` (`FeedbackNotifyDlq` visible messages >= 1 in 5 min,
   `infra/constructs/feedback-notify-construct.ts`) and the 3 alarms below.
 
-No alarm covers a failed ImportSource or IndexSource run, because a failed run sends its own email.
+No alarm covers a failed ImportSource or IndexSource run. A failed run sends its own email.
 
-The 3 alarms in `RagRetrievalStack` that we did not list above fire on the first event:
+These alarms fire on the first event:
 
 - `ObservabilityCapReachedAlarm` and `ObservabilityPermanentRetrievalErrorsAlarm`
   (`infra/constructs/observability-construct.ts`): metric filters on `/rag/audit-retrieval` for `errorKind`
@@ -194,14 +192,14 @@ The 3 alarms in `RagRetrievalStack` that we did not list above fire on the first
 - `CostControlBudgetWatcherUnrecognisedAlarm` (`infra/constructs/cost-control-construct.ts`): the Budget watcher got a
   delivery it cannot read as a Budgets message (`RAG_BUDGET_WATCHER_UNRECOGNISED`).
 
-Each importer also has alarms on log events (`addLogEventAlarms` in `infra/constructs/import-lambda.ts`, through `logEventAlarm` in
+- Each importer has alarms on log events (`addLogEventAlarms` in `infra/constructs/import-lambda.ts`, through `logEventAlarm` in
 `ops-alarm.ts`). One covers an excluded document (`RAG_INGEST_HELD_BACK`) and one covers an unreadable project or space
 (`RAG_INGEST_PROJECT_STALE`). From `addImportLambda`, `GitLabImportDurationAlarm` and `ConfluenceImportDurationAlarm` watch the `Duration` Maximum at 840 s, which is above the worker stop point at
 780 s and below the 900 s timeout.
 
 ### 11. Amazon SNS
 
-We use 2 topics. One carries every operational alert, and one carries Budgets notifications to the Budget watcher.
+We use 2 topics. One carries operational alerts, and one carries Budgets notifications to the Budget watcher.
 
 | Logical ID | File | Purpose |
 |---|---|---|
@@ -210,7 +208,7 @@ We use 2 topics. One carries every operational alert, and one carries Budgets no
 
 ### 12. Amazon SQS
 
-Queues carry index requests between the import and index machines, and they catch failures that would otherwise vanish. The sync machines invoke the importers synchronously, so the importers have no dead-letter queue (DLQ).
+Queues carry index requests between the import and index machines. The sync machines invoke the importers synchronously, so the importers have no dead-letter queue (DLQ).
 
 The sources share 1 index request queue. It is a Standard queue with 14 days of retention, SSL enforced and batch size 1. A request that fails 5 receives goes to a DLQ that keeps messages for 14 days. An alarm fires on that DLQ, and another fires when the oldest request waits over 1 h.
 
@@ -241,11 +239,11 @@ The Pipe reads the `FeedbackTable` stream from `LATEST`, in batches of 1, with 2
 
 Two reusable **Standard** state machine definitions run the sync, ImportSource and IndexSource. We chose Standard because the 5-minute cap of Express is too short for ingestion-job polling. Both write `ERROR`-level execution logs. The CDK construct ids and the AWS state machine names are `ImportSource` and `IndexSource`, and we create them only when at least 1 importer is configured. [ADR-0022](../adr/0022-queue-driven-ingestion-after-each-source-export.md) holds the design.
 
-ImportSource runs each source as its own execution, with no barrier between sources. The machine checks that it owns the source, imports every project or space as its own Standard child in a Distributed Map, removes content of projects and spaces that are not configured, and then sends 1 index request to SQS. Its timeout is 12 h, which is a safety limit.
+ImportSource runs each source as its own execution, with no barrier between sources. The machine acquires ownership of the source (`AcquireImport`), imports every project or space as its own Standard child in a Distributed Map, removes content of projects and spaces that are not configured, and then sends 1 index request to SQS. Its timeout is 12 h, which is a safety limit.
 
 An import is unsafe in 4 cases: a child call may still write, cleanup had to skip a removed project or space, a Map Run failed, or cleanup returned an error. After an unsafe import, the machine marks the record as draining and waits 960 s. Then it releases the lock, sends the failure email and ends in the Fail state `ImportFailed`. Any other failure goes to `Release` at once. If marking the record as draining fails, the run keeps ownership and sends the email.
 
-IndexSource runs once per index request, started by the consumer Lambda. The machine accepts the request, starts the ingestion job with a deterministic `ClientToken`, and records the job id on the source lock. Then it polls the job every 60 s, with no renewal. When the job finishes, the machine invokes the finalise Lambda. That Lambda writes the last complete sync and removes the source lock in 1 transaction, and then publishes the freshness metric on a best-effort basis. When the job fails, the machine sends a notification and ends in the Fail state `Failed` with the error `IndexFailed`. Its timeout is 24 h, which is a safety limit. The job record is the only DynamoDB write of IndexSource, and ImportSource writes in `MarkDraining` and `Release`.
+IndexSource runs once per index request, started by the consumer Lambda. The machine accepts the request, starts the ingestion job with a deterministic `ClientToken`, and records the job id on the source lock. Then it polls the job every 60 s, with no renewal. When the job finishes, the machine invokes the finalise Lambda. That Lambda writes the last complete sync and removes the source lock in 1 transaction, and then publishes the freshness metric on a best-effort basis. A failure in the other index steps goes to `Notify` and ends in the Fail state `Failed` with the error `IndexFailed`. Its timeout is 24 h, which is a safety limit. The job record is the only DynamoDB write of IndexSource, and ImportSource writes in `MarkDraining` and `Release`.
 
 A redrive resets the machine timeout. A managed policy therefore denies `states:RedriveExecution` on both machines' executions and on the Map children, and the deployer attaches it to the Owner's roles.
 
@@ -298,11 +296,11 @@ Both budgets are scoped to this project, not to the account. They carry a cost f
 | Tag filter | `costFilters: { TagKeyValue: ['user:project$rag-system'] }`, the AWS Budgets grammar `user:<TagKey>$<TagValue>`, built from `COST_TAG_KEY`, `COST_TAG_VALUE` and `COST_TAG_FILTER` in `infra/config.ts` |
 | Tag stamp | `Tags.of(app).add(COST_TAG_KEY, COST_TAG_VALUE)` in `buildApp()` (`infra/app.ts`) |
 | Tests | `tests/architecture/cost-controls.architecture.test.ts`, `tests/architecture/wiring.architecture.test.ts` |
-| Source and procedure | `infra/constructs/cost-control-construct.ts`; [ADR-0018](../adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md); `docs/deploy-dev-from-a-laptop.md` "Account steps that CDK cannot do, and why" |
+| Source and procedure | `infra/constructs/cost-control-construct.ts`; [ADR-0018](../adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md); `docs/deploy-dev-from-a-laptop.md` Step 14 |
 
 ### 17. Amazon CloudFront + AWS Certificate-free default domain
 
-CloudFront serves the docs site, and only `RagDocsStack` uses it. The distribution reads the private bucket through origin access control (OAC), so the bucket is not public and no OAI exists. Viewers are redirected to HTTPS, and the default root object is `index.html`. Each deploy uploads the site and invalidates `/*`, and the distribution domain is a stack output.
+CloudFront serves the docs site, and only `RagDocsStack` uses it. The distribution reads the private bucket through origin access control (OAC), with no public bucket and no OAI. Viewers are redirected to HTTPS, and the default root object is `index.html`. Each deploy uploads the site and invalidates `/*`, and the distribution domain is a stack output.
 
 | Item | Names and files |
 |---|---|
@@ -312,15 +310,15 @@ CloudFront serves the docs site, and only `RagDocsStack` uses it. The distributi
 
 ### 18. AWS IAM
 
-The stacks use roles and inline policies throughout, and each grant is as narrow as we can make it. The code documents the notable scoping decisions in-file.
+The stacks use roles and inline policies throughout. The code documents the notable scoping decisions in-file.
 
-- The Knowledge Base service role trusts only Bedrock, with a condition on the account and a condition on the Knowledge Base ARN pattern. This guards against the confused deputy problem.
+- The Knowledge Base service role trust has a condition on the source account and a condition on the Knowledge Base ARN pattern, a guard against the confused deputy problem.
 - `iam:PassRole` has a condition that the role is passed only to `bedrock.amazonaws.com`.
 - S3 grants are per prefix. Each importer gets only its own state files.
 - The query role may read the content pause, the source records and the Spend stop, and may update only the question counters.
 - The Budget watcher may put only the Spend stop item.
 - The Pipe role has no grant on the system state table, so it cannot touch the Spend stop or the question counter.
-- The query role has only `dynamodb:GetItem` and `dynamodb:PutItem` on the conversation table.
+- The query role has `dynamodb:GetItem` and `dynamodb:PutItem` on `ConversationTable` only.
 - The query role has `s3vectors:QueryVectors` and `s3vectors:GetVectors` on the 1 index ARN, never a wildcard, and only when hybrid search runs.
 - The `TextSearchConfig` custom resource may call only `s3vectors:UpdateMetadataConfiguration`, on that index.
 
@@ -442,8 +440,8 @@ version parameter, which is infrastructure, not app config.
 `S3_BUCKET`, `GITLAB_BASE_URL`,
 `GITLAB_TOKEN_SECRET_ARN`, `SOURCE_NAME`, `SYSTEM_STATE_TABLE_NAME`,
 `REQUESTS_PER_MINUTE`, `CONCURRENCY` (from context `sourceImport.<source>`; only these 2 keys), `AWS_REGION`.
-The importer has no path-prefix setting, so it imports every `.md` path in a configured project.
-The project allowlist is not an env var. It is the bundled file `allowed-projects.json`, because Lambda env vars hold 4 KB in total.
+The importer has no path-prefix setting. Every `.md` path in a configured project is imported.
+The project allowlist is not an env var. It is the bundled file `allowed-projects.json`. Lambda env vars hold 4 KB in total.
 
 **Confluence importer Lambda** (`confluenceConfig` in `ingestion/handlers/config.ts`)
 `S3_BUCKET`, `CONFLUENCE_BASE_URL`, `CONFLUENCE_SECRET_ARN`, `SOURCE_NAME`, `SYSTEM_STATE_TABLE_NAME`,
@@ -454,7 +452,7 @@ The space allowlist is the bundled file `allowed-spaces.json`.
 `MODEL_ARN`, `MODEL_PROFILE_ID`, `EXPECTED_ACCOUNT_ID`, `OPS_ALERT_EMAIL` (`scripts/deploy-dev.sh`),
 `RAG_BASE_URL`, `RAG_QUICK_CHECK_GROUNDED_Q`, `RAG_QUICK_CHECK_OUT_OF_CORPUS_Q` (`scripts/quick-check.mjs`).
 
-No IaC can create 3 account-level toggles, so an operator sets them by hand (`docs/deploy-dev-from-a-laptop.md` Steps 6 and 14):
+**Account-level toggles that no IaC can create** (`docs/deploy-dev-from-a-laptop.md` Steps 6 and 14) are 3 items:
 
 1. Bedrock **model access** in eu-west-1 for the embedding model (Titan Text Embeddings V2 unless `embeddingModelArn`
    names another) and for at least one Claude model via its `eu.` inference profile.
@@ -471,10 +469,10 @@ No IaC can create 3 account-level toggles, so an operator sets them by hand (`do
 `RagIngestionStack`, `RagRetrievalStack` and `RagDocsStack`. Without the prefix, CloudFormation would apply rag-system's
 `IngestionStack` template as an **update to project-agent's live `IngestionStack`**.
 
-The cost tag closes the most dangerous path. A `CfnBudget` with **no `costFilters`** is *account-wide* in AWS
+**What the cost tag fixes.** A `CfnBudget` with **no `costFilters`** is *account-wide* in AWS
 Budgets, so project-agent's spend would count against this project's monthly budget ceiling (§16).
 At 100 % the notification drives the Budget watcher Lambda to write the Spend stop item, and
-`DynamoCostGuard` then blocks every cost-incurring path. Therefore **project-agent's bill could take
+`DynamoCostGuard` then blocks every cost-incurring path. So **project-agent's bill could take
 rag-system's `/query` offline**. The `user:project$rag-system` tag filter and the app-wide
 `Tags.of(app)` stamp scope the budget to this project's own resources and close that path. The filter works only after you activate the tag in the Billing console (§16).
 

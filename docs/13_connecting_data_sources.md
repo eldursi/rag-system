@@ -5,7 +5,7 @@
 
 We import 2 kinds of source: GitLab repositories (Markdown files) and Confluence spaces (pages). There is no Jira source.
 Each source needs non-secret settings, which we keep as CDK context values, and 1 Secrets Manager secret that holds its token.
-Because both live in configuration, we add or remove a project or space by changing the setting and redeploying, and no code changes.
+To add or remove a project or space, we change the setting and redeploy. No code changes.
 
 > **Index only employee-readable projects and spaces (ADR-0010).** Every source is closed by
 > default: an unset list means that source does not run. Add a project or space only if every employee can
@@ -13,8 +13,7 @@ Because both live in configuration, we add or remove a project or space by chang
 
 ## Production needs at least 1 source
 
-A production deploy with nothing to import has nothing to answer from, so the deploy review checks each source and refuses one that is only half configured.
-The table shows each state and its result.
+The deploy review checks each source. The table shows each state and its result.
 
 | Source state | List | Base URL | Review result |
 |---|---|---|---|
@@ -31,7 +30,7 @@ Where it lives: the rule is `assertDeployableProductionConfig` (`infra/deploymen
 
 ## How the sync flows
 
-Each source has its own importer, and a second machine then indexes what the importer wrote. We keep the 2 steps apart so that a failure in one source never blocks the other.
+Each source has its own importer, and a second machine then indexes what the importer wrote.
 
 - Each source has an importer Lambda. It writes to the corpus bucket under its own prefix.
 - The content is GitLab Markdown or Confluence rendered HTML. Each file has a metadata file.
@@ -40,8 +39,6 @@ Each source has its own importer, and a second machine then indexes what the imp
 - Removed documents get a removal marker. Their old vectors can remain until a successful indexing job. For urgent removal, use the
   [Content pause procedure](RUNBOOK.md#content-pause-blocks-every-answer).
 - Each run reads changes only. GitLab compares commit SHAs and Confluence compares page versions.
-
-The diagram follows 1 source from its schedule to the last complete sync.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30}}}%%
@@ -88,8 +85,6 @@ An incomplete import sends no email. The freshness alarm fires after about 22 h 
 
 ### Sizing: what 1 run covers
 
-A run must finish inside the limits of Lambda and Step Functions, so these limits decide how large a source can be.
-
 - ImportSource starts 1 child execution per project or space. Step Functions starts the next one when a child ends.
   The concurrency setting decides how many run at once.
 - Each child loops an importer call of up to 15 minutes, which is the Lambda maximum. The importer returns `more`, `retry`,
@@ -118,7 +113,7 @@ aws stepfunctions start-execution --state-machine-arn "$SM" --name "<name>" --in
 
 Where it lives: `sourceImport.<source>.concurrency` (default 1, at most 40) and `requestsPerMinute` set the concurrency and the rate limits. `syncSchedulesEnabled` is the sync switch.
 
-**When an importer call times out.** The importer saves a state file after every batch of 25 documents, so the next run goes on from where this one stopped.
+**When an importer call times out.** The importer saves a state file after every batch of 25 documents.
 The importer alarm warns at 840 s of the 900 s timeout. The diagram shows what happens after a timeout.
 
 ```mermaid
@@ -139,11 +134,9 @@ Where it lives: the state file is `ingestion-state/<source>/<project or space>.j
 
 ### Long project and space lists
 
-A long list cannot travel as an environment variable, so it travels inside the importer package, and a deploy is the only way to change it.
-
 - **Where the lists live.** Only in the production deploy file. The checked-in file keeps placeholder lists, and the real lists stay in the copy that the company pipeline deploys.
 - **How they reach the Lambda.** A Lambda allows 4 KB of environment variables in total, and a long list is far larger.
-  The production deploy therefore passes each list as 1 `--context` value, with no shell. CDK writes it
+  The production deploy passes each list as 1 `--context` value, with no shell. CDK writes it
   into the importer package as a file, and the importer reads the file when it starts.
 - **A change needs a redeploy.** The list is part of the deployed code. The next sync uses the new list
   and puts a removal marker on the documents of a removed project or space.
@@ -201,8 +194,6 @@ To import a repository, we put its full path in the GitLab list and deploy. Prod
 
 ### The GitLab token
 
-The importer calls the GitLab API with 1 token, so the token decides what it can read.
-
 - Secret `GitlabToken`, JSON shape `{"token":"glpat-xxxx"}`.
 - Use a group or project access token of a service account (a bot user), role Reporter, not a person's token.
   For several projects, use a group access token on a group that holds all of them.
@@ -213,7 +204,7 @@ The importer calls the GitLab API with 1 token, so the token decides what it can
 
 ### When GitLab content syncs
 
-There is no webhook, so a push is picked up at the next scheduled run ([sync times](system/architecture.md#the-ingestion-path-end-to-end)).
+There is no webhook. A push is picked up at the next scheduled run ([sync times](system/architecture.md#the-ingestion-path-end-to-end)).
 To change the cadence, we edit the schedule hours, and an architecture test then checks that a missed run and the freshness alarm stay within the stale-index threshold.
 
 Where it lives: `SYNC_SCHEDULE_HOURS_UTC` in `infra/constructs/sync-timing.ts`; the test is `tests/architecture/sync-cadence.architecture.test.ts`.
@@ -223,8 +214,6 @@ Where it lives: `SYNC_SCHEDULE_HOURS_UTC` in `infra/constructs/sync-timing.ts`; 
 ## Confluence
 
 ### Add or remove spaces
-
-Confluence works like GitLab, with space keys in place of project paths and a base URL that depends on the token type.
 
 - **Production:** set `confluenceSpaces` (a JSON list) and `confluenceBaseUrl` in `deployment/production.json`,
   then deploy through GitLab CI (`DEPLOYER.md`, sections 3 and 4).
@@ -248,8 +237,6 @@ Confluence works like GitLab, with space keys in place of project paths and a ba
 
 ### The Confluence token
 
-The importer reads pages with a service account, so the account must see exactly the configured spaces.
-
 - Secret `ConfluenceToken`, JSON shape `{"email":"svc@you.co","token":"xxxx"}`.
 - A service account with read access to exactly the configured spaces.
 - A scoped token needs `read:space:confluence` and `read:page:confluence`.
@@ -259,7 +246,7 @@ The importer reads pages with a service account, so the account must see exactly
 
 ## Put a token into its secret
 
-A token must never reach a place where others can read it, so tokens go only into Secrets Manager. Never put a token in `deployment/production.json`, `cdk.json`, a
+Tokens go only into Secrets Manager. Never put a token in `deployment/production.json`, `cdk.json`, a
 context value, Git, a CI artifact or shell history. CDK creates both secrets with a random placeholder
 value, and we replace the value of each source we use after the deploy. The secret of an unused source can
 stay a placeholder.

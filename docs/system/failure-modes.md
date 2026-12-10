@@ -2,8 +2,8 @@
 
 This page lists where the system can fail, what the system does then, what users see, and how we probe each failure
 on the dev deployment (eu-west-1, Haiku 4.5). It is for the Owner on call and for a builder who changes a path. The
-first action for each alarm and each sync email is in the [runbook](../RUNBOOK.md), so this page links there instead of
-repeating it. The page names no AWS account id and no live API URL, because the probes read them from the stacks.
+first action for each alarm and each sync email is in the [runbook](../RUNBOOK.md), and this page links there. The
+page names no AWS account id and no live API URL: the probes read them from the stacks.
 
 ## Find the first action
 
@@ -17,7 +17,7 @@ repeating it. The page names no AWS account id and no live API URL, because the 
 
 ## Error overview
 
-A question can stop at several points, and each point returns a different answer to the reader. The 2 diagrams below
+A question can stop at several points, and the reader sees what each stop returns. The 2 diagrams below
 follow a question from top to bottom, and the table after them gives one row per stop. Each row links to its detailed
 failure row further down.
 
@@ -161,7 +161,7 @@ exists.
    `{"message": ...}` 502 therefore reaches the client, which maps it to "busy". Only a non-JSON body becomes
    `serving/unexpected`.
 2. **A backend fault reads as a pause.** `freshness/backend-unavailable` has the tone `paused`, so the title is
-   "Answering is paused". The text under it is the our-side text. The reader therefore sees a deliberate pause above a
+   "Answering is paused". The text under it is the our-side text. The reader sees a deliberate pause above a
    fault message (Q4.3).
 
 Where it lives: `toRagError` and `isBusy` in `client.ts`, `callApi` in `router.ts`, `errorTone` in `types.ts`, and
@@ -199,7 +199,7 @@ Severity:
 ## Document path
 
 The sync copies the configured pages into the corpus and indexes them. Each source (`gitlab`, `confluence`) runs on its
-own, so a failure in 1 source never stops the other. 1 ImportSource execution runs per schedule, and then 1 IndexSource
+own. A failure in 1 source never stops the other source. 1 ImportSource execution runs per schedule, and then 1 IndexSource
 run follows each index request. The states of each machine are in
 [diagrams, section 6](diagrams.md#6-sync-machines-state-by-state), and the full story is in
 [architecture](architecture.md#the-ingestion-path-end-to-end).
@@ -209,13 +209,13 @@ We have not observed a failed Map run or a timed-out task live. The AWS console 
 
 Where it lives: [ADR-0022](../adr/0022-queue-driven-ingestion-after-each-source-export.md) records the queue-driven
 design, and D-265 records the dev mock acceptance in the [decision log](../decision-log.md).
+
 ### How 1 source run ends
 
-ImportSource first takes the source lock for the run, so that no other run can import the same source. When an import
-fails, it ends in 1 of 3 ways. Each way sends 1 email, "RAG sync: import failed", and ends in the state
-`ImportFailed`. The difference is whether an importer call can still run, and so how long the lock stays.
+ImportSource first takes the source lock `lock#<source>` for `import#<run>` (`AcquireImport`). A failed import then
+ends in 1 of 3 ways. Each way sends 1 email, "RAG sync: import failed", from the state `NotifyFailure`, and ends in the
+state `ImportFailed`.
 
-1. **Drain, then release.** An importer call may still run. `MarkDraining` marks the record, `DrainBeforeRelease`
 1. **Drain, then release.** An importer call may still run. `MarkDraining` marks the record, `DrainBeforeRelease`
    waits 960 s, and `Release` deletes it. 960 s is the 900 s importer Lambda timeout plus 60 s. 4 cases drain:
    - a child returned `unsafe` (an importer Lambda error or timeout);
@@ -302,8 +302,8 @@ values are `IMPORT_LOCK` and `INDEX_LOCK` in `sync-timing.ts`.
 
 ### When the next import can run
 
-The way a failed run ends decides when a later ImportSource can take the source again. We keep the lock in 3 different
-states, and each state gives a different wait:
+The way a failed run ends decides when a later ImportSource can take the source again. The lock ends in 1 of 3
+states:
 
 - **Lock released** (at once or after the drain): the next schedule imports.
 - **Import lock kept** (`MarkDraining` failed, a 12 h timeout, or a manual stop): the next import runs only after the
@@ -323,6 +323,7 @@ Where it lives: `acquireImport` in `ingestion/aws/source-lock.ts`.
 `importComplete: false` (D4.3). The job still runs and indexes the new content. However, the last complete sync of
 that source does not move, run after run, until the file reads again. No email goes out. Only
 `IndexSourceSourceFreshnessAlarmgitlab` (or `confluence`) shows it, after about 22 h.
+
 ### Which error fails a source
 
 | Error (row) | ImportSource end | IndexSource end | Source lock | Email | Alarm |
@@ -342,7 +343,7 @@ that source does not move, run after run, until the file reads again. No email g
 | `RecordIndexJob` failed (D6.2b) | - | `IndexFailed` | Kept for the next schedule | index failed | none |
 | 12 h or 24 h machine timeout (D1.2) | Timed out | Timed out | Kept until its fixed expiry | none | `ImportSourceTimedOutExecutionsAlarm`, `IndexSourceTimedOutExecutionsAlarm` |
 
-The sync machines have no failed-run alarm, so the email is the signal. The alarm definitions are `executionAlarms` in
+The sync machines have no failed-run alarm. The email is the signal. The alarm definitions are `executionAlarms` in
 `ops-alarm.ts`.
 
 ### D1. Schedule (EventBridge Scheduler and Step Functions)
@@ -398,6 +399,7 @@ Where it lives:
 | D1.2 | `IMPORT_LOCK` and `INDEX_LOCK` in `sync-timing.ts`; `executionAlarms` in `ops-alarm.ts` |
 | D1.4 | `sync-alarms.architecture.test.ts`, `sync-machines.architecture.test.ts` |
 | D1.5 | the `SyncNoRedrive` policy; `sync-machines.architecture.test.ts`; `DEPLOYER.md`, section 5, check 5 |
+
 ### D2. Source lock
 
 The source lock is the item `lock#<source>` in SystemStateTable. Its owner is `import#<run>` or `index#<run>`. The
@@ -506,7 +508,7 @@ Probe: force-push a test branch, run R5.
 **D3.5. A large project or space needs many importer calls.** Each project or space runs as its own child execution.
 An importer call returns `more`, `retry` (with `retryAfterSeconds`), `complete` or `failed`. It saves the state file
 after every batch of 25 documents, and it stops when 120 s of its 900 s are left. A `retry` child waits while the
-others run. Retries allow 180 s of waits per call. No call count and no deadline stop the loop, so the 12 h
+others run. Retries allow 180 s of waits per call. No call count and no deadline stop the loop. The 12 h
 ImportSource timeout is the backstop.
 
 Cleanup of removed projects or spaces deletes by prefix and returns `done` or `more`, with no cap. A very large
@@ -579,7 +581,7 @@ Where it lives:
 
 ### D4. Fetch
 
-**D4.1. A large file.** There is no size cap on a body, so a 2 MB file is written like any other. The metadata budget
+**D4.1. A large file.** There is no size cap on a body. A 2 MB file is written like any other. The metadata budget
 (D5.1) is the only size rule, and it bounds the metadata file, not the body. A very large body can still make the call
 slow or make the Knowledge Base fail that document (`S3VectorsKbKbIngestionFailureAlarm`). Gap (Low): nobody has
 measured a large body in the Knowledge Base.
@@ -779,6 +781,7 @@ status and `kind` that the reader gets, and how to probe it. The summary of stat
 [What each failure returns](#what-each-failure-returns).
 
 <a id="q1-client-ragchat-core"></a>
+
 ### Q1. Client
 
 **Q1.1. The client stops waiting.** The client waits 35 s. API Gateway stops at 29 s and the Lambda at 25 s. A network
@@ -863,22 +866,6 @@ Where it lives:
 | Q2.2 | `QUERY_RESERVED_CONCURRENCY` and `QueryFn` in `query-api-construct.ts` |
 | Q2.3 | `QueryApi` with `AuthorizationType.NONE` in `query-api-construct.ts`; ADR-0019; `tests/architecture/query-api.architecture.test.ts` pins this state |
 | Q2.4 | `createQueryLimiter` in `frontend/packages/backstage-plugin-rag-backend/src/router.ts` |
-
-**Q2.4. The Backstage backend refuses a question.** The backend plugin refuses a `/query` in 3 cases
-(`frontend/packages/backstage-plugin-rag-backend/src/router.ts` `createQueryLimiter`):
-
-- the user already has 1 question in flight;
-- the user's bucket (10 per minute, burst 5) is empty;
-- 18 questions are in flight in total.
-
-That user gets 429 with `Retry-After: 5` and kind `request/rate-limited`, titled "Ask the docs is busy". The RAG API
-is not called, and no audit record is written. The counts are per backend process, so R replicas allow R times the
-numbers. A closed question frees its user at once. But it keeps its place in the total of 18 for 30 s, because the
-Lambda keeps running (its timeout is 25 s). The backend retries an API Gateway 500 for a throttled Lambda once. A
-second 500 gives 503 with `Retry-After: 5` and the same kind. The Backstage log line `rag request limited` records
-each refusal, with the hashed user and status 429.
-
-Probe: open 2 tabs and ask in both at once. Gap: the dedicated kind `request/rate-limited`.
 
 ### Q3. API entry (`src/implementations/serving/lambda-handler.ts`)
 
@@ -1033,7 +1020,8 @@ Where it lives:
 | Q5.3 | `MAX_ATTEMPTS_FOR_DYNAMO_READS` in `aws-client-config.ts`; `countOne` in `dynamo-cost-guard.ts`; D-138 |
 | Q5.4 | `makeApiGatewayHandler` in `lambda-handler.ts`; `authorizeAnswer`; `dynamo-cost-guard.test.ts`; ADR-0007 |
 | Q5.5 | `Router.steps` in `router.ts`; `handleQuery` in `src/modules/serving/handler.ts`; ADR-0007 (refund, or count only answered requests) |
-| Q5.1, Q5.3 | ADR-0007 (the cap is deliberate) |
+| Q5.1 | ADR-0007 (the cap value is an owner decision) |
+| Q5.3 | ADR-0007 (the gap is deliberate) |
 
 ### Q7. Generation (`src/implementations/bedrock/converse-generation.ts`)
 
@@ -1172,7 +1160,7 @@ Where it lives:
 
 ### Q8. Answer policy (`src/modules/answering/answer-policy.ts`)
 
-**Q8.1. The guardrail has no grounding filter.** The guardrail returns no GROUNDING filter, because the id or version is
+**Q8.1. The guardrail has no grounding filter.** The guardrail returns no GROUNDING filter: the id or version is
 wrong, or the filter is off. `GuardrailsGrounding.check` returns an error, so the request is refused. Every answer gets
 502 `grounding/backend-unavailable`. `QueryApiApi5xxAlarm` fires.
 
@@ -1185,7 +1173,7 @@ Probe: no safe trigger.
 
 **Q8.3. An answer over 5,000 characters.** Only the first 5,000 characters reach the grounding check.
 `GuardrailsGrounding` returns `grounded: false` when it cut the answer, so the Answer policy refuses, and the audit
-record keeps the `grounding:input-truncated` step. A long answer is therefore refused (title "Couldn't find an
+record keeps the `grounding:input-truncated` step. A long answer is refused (title "Couldn't find an
 answer") instead of answering with an unchecked tail. `ObservabilityRefusalRateAlarm` can fire.
 
 Probe: ask for a long procedure with `generationMaxTokens` unset. Gap: `generationMaxTokens` is the lever that keeps
@@ -1223,7 +1211,7 @@ Where it lives:
 
 **Q9.1. The audit write fails for a routed request.** The write fails or is rejected, so the answer is withheld. Users
 get 502 `audit/backend-unavailable` after paid work. `ObservabilityAuditDeliveryFailedAlarm` and `QueryApiApi5xxAlarm`
-fire.
+fire. The API entry passes the wrapped audit log to the query handler.
 
 Probe: unit tests cover it. A live probe needs an IAM change.
 
@@ -1252,7 +1240,7 @@ Tests cover it.
 Probe: R7.
 
 API entry rejections pass raw strings to the UI. The strings are "forbidden", "browser origin is not allowed" and
-"content-type must be application/json". They appear under "Access refused" or "Couldn't answer that". The error copy
+"content-type must be application/json". They appear under "Access refused" or "Couldn't answer that". `messageForError`
 covers only `AppError` kinds, not the API entry.
 
 Where it lives:
@@ -1287,7 +1275,7 @@ The pre-deploy checks fail and name the fix. The `anomalyMonitorArn` setting sub
 Probe: `./scripts/deploy-dev.sh --checks` without `anomalyMonitorArn`. Gap (Low).
 
 **P4. Reserved concurrency 20 can exceed a new account's unreserved concurrency floor.** The default account quota is
-1,000, and Lambda always keeps 100 unreserved, so a function can reserve at most the unreserved value minus 100. An
+1,000, and Lambda always keeps 100 unreserved: a function can reserve at most the unreserved value minus 100. An
 account can hold less than the default: dev holds 400 (live dev, `GetAccountSettings`). That "new accounts start at
 10" is not in the AWS docs read. [VERIFY: run R14 in the production account.] An account with too little unreserved
 concurrency fails to create the retrieval stack (inferred). The pre-deploy checks do not check it.
@@ -1366,7 +1354,7 @@ and refuses to write the review.
 Probe: `aws ce list-cost-allocation-tags --tag-keys project --region us-east-1`. Gap (design, Medium): ticket 02
 (`ready-for-human`).
 
-**C2. The monthly budget reaches 100 % ACTUAL.** The Budget watcher sets the Spend stop. The item has no TTL, so it
+**C2. The monthly budget reaches 100 % ACTUAL.** The Budget watcher sets the Spend stop. The item has no TTL. It
 stays across the month boundary until a person clears it. Every user gets 429 `cost/spend-stop`.
 `CostControlSpendStopSetAlarm` fires.
 

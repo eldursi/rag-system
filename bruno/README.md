@@ -72,7 +72,7 @@ In mode `secret-header` the value is a token signed for the `x-rag-user` that as
 
 A refusal is a 200 with `refused: true`, `citations: []` and 1 of 3 texts. A grounding refusal or other refusal path says "I couldn't find an answer to this in the docs." A judged non-answer shows the model's own reply, counted as refused (D-294). For a guardrail block (the guardrail cause below) the sentence is "I can't help with this request."
 
-The body never says why the answer was refused, so these causes look the same:
+The body never says why. These causes look the same:
 
 - The docs hold no passage that answers the question.
 - The grounding check failed: the answer was not supported by the passages.
@@ -85,5 +85,5 @@ The body never says why the answer was refused, so these causes look the same:
 
 ## Fields that are not in the body
 
-- `related` is not in the body, because there is no exact lookup and no links from one (ADR-0024).
+- `related` is gone. The exact lookup and its links are retired (ADR-0024).
 - `steps` (the reason for a refusal) goes to the audit record only. It never appears in the body.

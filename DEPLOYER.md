@@ -26,14 +26,13 @@ production deploy runs only in GitLab CI (the GitLab pipeline), never from a lap
 
 We deploy exactly 2 stacks, `RagIngestionStack` and `RagRetrievalStack`, and the deploy job refuses any
 other list. A stack is a group of AWS resources that is created and updated together. The REST API is
-`REGIONAL` and accepts TLS 1.2 or 1.3 only, because a first deploy creates it that way. Read the API URL
+`REGIONAL` and accepts TLS 1.2 or 1.3 only. A first deploy creates it that way. Read the API URL
 from the stack output `QueryApiEndpoint...` (section 5).
 
 The answer path is Converse with hybrid search, which searches the vector index with keywords and
-vectors together. Therefore the index must be in mode `ENHANCED`; a vector bucket created on or after
-30 September 2026 starts in that mode. The keyword search on the index needs 1 custom resource,
-`TextSearchConfig`, because CloudFormation cannot set it yet. As a result, the diff shows that resource
-and its Lambda function as additions.
+vectors together. The index must be in mode `ENHANCED`; a vector bucket created on or after
+30 September 2026 starts in that mode. 1 custom resource, `TextSearchConfig`, turns on the keyword search on the index.
+CloudFormation cannot set it yet, so the diff shows that resource and its Lambda function as additions.
 
 ### Where the AWS commands run
 
@@ -156,7 +155,7 @@ Do each check below. Write down every value: section 3 uses them.
      With a classic token, skip this read: use `https://<site>.atlassian.net`.
    - Check: the person with AWS admin rights confirms that the token of each configured source exists.
    - **Employee-readable only.** List only GitLab projects and Confluence spaces that every employee can already
-     read, because everyone with access to Backstage can read what is indexed.
+     read. Everyone with access to Backstage can read what is indexed.
    - Do not read, print or store a token yourself. The tokens go into AWS only after the deploy (section 4, step 9).
 
 6. **Management account and Cost Anomaly monitor.** An account can hold only 1 "AWS services" Cost

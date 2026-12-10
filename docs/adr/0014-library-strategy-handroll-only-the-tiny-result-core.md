@@ -7,11 +7,11 @@
 
 ## Context
 
-Every library adds a dependency that we must review, update and secure, so a library earns that cost only when it replaces more code than it brings in, or when it does work the platform already does.
+Every library adds a dependency that we must review, update and secure. A library earns that cost only when it replaces more code than it brings in, or when it does work the platform already does.
 
 This choice matters in 2 places in our system. The first is error handling. `Result` is a type that holds either a value or an error, and the error unions are sets of named error shapes, and we keep both in the core of the code. A functional library such as `neverthrow` or `fp-ts` offers the same idea. However, it brings its own idioms, and it saves less code than it costs.
 
-The second place is orchestration. An agent framework such as LangChain manages loops and tool calls, but our answer path is a fixed sequence with no loop: retrieve, an optional rerank, then 1 model call. Ingestion is a deterministic workflow on Step Functions, which is an AWS service that runs a fixed series of steps. Therefore a framework would add packages and remove no code.
+The second place is orchestration. An agent framework such as LangChain manages loops and tool calls, but our answer path is a fixed sequence with no loop: retrieve, an optional rerank, then 1 model call. Ingestion is a deterministic workflow on Step Functions, which is an AWS service that runs a fixed series of steps. A framework would add packages and remove no code.
 
 ## Decision
 

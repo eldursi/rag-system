@@ -7,7 +7,7 @@
 
 ## Context
 
-The system answers questions from internal documents. A model can write a confident answer that the retrieved passages do not support, and for an internal tool an honest refusal costs less than a confident wrong answer. We therefore check every answer against its evidence before the user sees it.
+The system answers questions from internal documents. A model can write a confident answer that the retrieved passages do not support, and for an internal tool an honest refusal costs less than a confident wrong answer.
 
 Bedrock offers a contextual grounding check through `ApplyGuardrail`. It scores an answer against 3 inputs, which are the source (the evidence), the query and the answer, and Bedrock rejects the call when the query is missing.
 
@@ -16,25 +16,25 @@ The grounding check alone is not enough, and 2 cases show why:
 - A faithful non-answer, such as "I couldn't find this in the docs", does not contradict the evidence, so grounding passes it.
 - A follow-up answer with a small reasoning step, such as "1 week" said as "7 days", scored 0.11 on the Classic tier in a dev test, and the Classic tier refuses it. AWS states that Classic "does not support conversational use cases". On dev, the Standard tier passed these answers and still blocked every wrong or invented claim, in 11 cases.
 
-Nobody has calibrated the threshold yet, because calibration needs the owner's golden set and pass marks.
+Nobody has calibrated the threshold. Calibration needs the owner's golden set and pass marks.
 
 ## Decision
 
 We run 1 grounding gate for every answer, and a refusal is a normal reply. The gate, the refusal, the threshold, the tier, the non-answer check and the input-output guardrail are described in turn.
 
-**1 grounding gate.** Every answer path ends in `AnswerPolicy.finalise`, and this is the only grounding check. It calls `ApplyGuardrail` with a contextual-grounding policy and all 3 inputs. Because eu-west-1 limits the size of each input, the adapter clamps the query to 1,000 characters, the source to 50,000 and the answer to 5,000. For a follow-up question, the grounding source holds the passages the answer cites, including passages that earlier answered turns of the same conversation cited and that the prompt carried again. The gate grounds and resolves exactly the cited passages. The 50,000-character limit carries an accepted risk.
+**1 grounding gate.** Every answer path ends in `AnswerPolicy.finalise`, and this is the only grounding check. It calls `ApplyGuardrail` with a contextual-grounding policy and all 3 inputs. The adapter clamps the inputs to the eu-west-1 limits: the query to 1,000 characters, the source to 50,000 and the answer to 5,000. For a follow-up question, the grounding source holds the passages the answer cites, including passages that earlier answered turns of the same conversation cited and that the prompt carried again. The gate grounds and resolves exactly the cited passages. The 50,000-character limit carries an accepted risk.
 
-**A graceful refusal, not a block page.** When the check fails, the reply has `refused: true` and the standard refusal text. The audit record keeps the trace event of each block, so we can tune the threshold from real cases.
+**A graceful refusal, not a block page.** When the check fails, the reply has `refused: true` and the standard refusal text. The audit record keeps the trace event of each block, so we can tune the threshold.
 
-**The threshold is provisional.** Production must set the threshold in its deployment settings, because the code default of 0.7 is not a calibrated value. Dev runs 0.6, and production also runs 0.6. We chose 0.6 without company evaluation scores. On the Standard tier the scores we have seen are 1 for a correct answer, 0 for wrong facts and 0.6 for a hedged 2-step inference. AWS blocks below the threshold, so 0.6 passes the hedged inference and every wrong fact still blocks.
+**The threshold is provisional.** The code default is 0.7, and production must set the threshold in its deployment settings. Dev runs 0.6, and production also runs 0.6. We chose 0.6 without company evaluation scores. On the Standard tier the scores we have seen are 1 for a correct answer, 0 for wrong facts and 0.6 for a hedged 2-step inference. AWS blocks below the threshold, so 0.6 passes the hedged inference and every wrong fact still blocks.
 
 **The Standard tier.** The grounding guardrail runs on the Standard tier through the EU cross-Region guardrail profile `eu.guardrail.v1:0`, with 1 filter, GROUNDING. RELEVANCE waits for its own test. The grounding inputs (question, answer and cited passages) can be processed in eu-central-1, eu-west-1, eu-west-3 or eu-north-1, so the EU-only rule holds. The tier setting applies to the input-output guardrail only, and its value is `classic` by default or `standard`.
 
-CloudFormation has no grounding tier property on its guardrail resource, `AWS::Bedrock::Guardrail`. In order to set the tier, a custom resource creates, updates and deletes the grounding guardrail `rag-grounding-guardrail`. It is the only writer of that guardrail. Because AWS resets the tier to Classic when an update omits it, the custom resource sends the full policy, `tierConfig` included, on create and on every update. It also installs the latest SDK, because the runtime SDK can drop the new field. The published version is a native `AWS::Bedrock::GuardrailVersion`. The guardrail must move to a native resource when CloudFormation has the property.
+CloudFormation has no grounding tier property on its guardrail resource, `AWS::Bedrock::Guardrail`. In order to set the tier, a custom resource creates, updates and deletes the grounding guardrail `rag-grounding-guardrail`. It is the only writer of that guardrail. The custom resource sends the full policy, `tierConfig` included, on create and on every update: AWS says that an update without it resets the tier to Classic. It also installs the latest SDK, because the runtime SDK can drop the new field. The published version is a native `AWS::Bedrock::GuardrailVersion`. The guardrail must move to a native resource when CloudFormation has the property.
 
-**The non-answer check.** Grounding passes a faithful non-answer, so after grounding passes, a second step asks a model for 1 word, ANSWERED or NO_ANSWER, through the Bedrock `Converse` API.
+**The non-answer check.** After grounding passes, `BedrockNonAnswerCheck` asks a model for 1 word, ANSWERED or NO_ANSWER, through the Bedrock `Converse` API.
 
-- The policy refuses only on an explicit NO_ANSWER. When the judge is unsure, it returns ANSWERED.
+- `AnswerPolicy` refuses only on an explicit NO_ANSWER. When the judge is unsure, it returns ANSWERED.
 - A NO_ANSWER turn counts as refused in the response, the audit record and the evaluation, with `refused: true` and no citations.
 - The user reads the model's own reply for a NO_ANSWER turn, not the standard refusal text.
 - A reply equal to the guardrail block text becomes the standard refusal text, because the frontend finds a guardrail block by text.
@@ -90,12 +90,12 @@ We considered denied topics in the input-output guardrail. We did not choose the
 
 ## Consequences
 
-An honest refusal replaces a confident guess, and as a result some correct answers are refused when the score falls below the threshold.
+An honest refusal replaces a confident guess, and some correct answers are refused when the score falls below the threshold.
 
 The threshold has no calibrated value. The values 0.7 and 0.6 stay provisional until the owner supplies the golden set and pass marks.
 
-The non-answer check adds 1 model call per grounded answer, and none when `NON_ANSWER_CHECK=off`. Because it fails open, the system returns the grounded answer during an outage.
+The non-answer check adds 1 model call per grounded answer, and none when `NON_ANSWER_CHECK=off`. It fails open, so during an outage the system returns the grounded answer.
 
-The grounding guardrail has 1 writer, a custom resource, so its policy must always carry `tierConfig`.
+The grounding guardrail has 1 writer, a custom resource. Its policy must always carry `tierConfig`.
 
 We revisit this decision when the company evaluation gives real scores, or when CloudFormation gets a grounding tier property.

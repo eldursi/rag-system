@@ -7,9 +7,9 @@
 
 ## Context
 
-Cost control exists to stop the system from answering when spend gets too high, and the stop must work in real time. The cost cap is org-wide only, so we have no per-team cost logic.
+Cost control exists to stop the system from answering when spend gets too high, and the stop must work in real time. The cost cap is org-wide only (ADR-0005), and this decision does not cover per-team cost logic.
 
-The cost of 1 answer varies little, so a count of admitted questions is a close proxy for dollars. AWS Budgets measures money directly, but its data updates "up to three times a day", so a budget trips late. A cap that relies only on Budgets can therefore overspend by up to a day. A cap that reserves and reconciles the cost of each call is more accurate in principle, but it needs much more code for little extra accuracy.
+The cost of 1 answer varies little, so a count of admitted questions is a close proxy for dollars. AWS Budgets measures money directly, but its data updates "up to three times a day", so a budget trips late. A cap that relies only on Budgets can overspend by up to a day. A cap that reserves and reconciles the cost of each call needs much more code for little extra accuracy.
 
 A wrong design costs money spent past the limit, or answers that stop for the wrong reason. Concurrent requests make an exact count hard to keep. A single `TransactWrite` for the counter and the Spend stop makes concurrent requests cancel each other with a `TransactionConflict`.
 
@@ -22,9 +22,9 @@ A wrong design costs money spent past the limit, or answers that stop for the wr
 1. It reads the Spend stop item with a strongly consistent `GetItem` and no cache. If `engaged` is present and not exactly `false`, the guard blocks the answer and does not touch the counter.
 2. It then runs 1 conditional `UpdateItem` on today's counter (UTC day). The update adds 1 to the count, on the condition that the count does not exist yet or is below the cap. If the condition fails, the guard blocks the answer. The counter item expires after 2 days.
 
-The API returns 429 for both causes. Because every attempt counts, a retry with the same client request key and the same question uses a new unit. Request keys only link audit records, and a unit limits admitted runs, not dollars.
+The API returns 429 for both causes. Every attempt counts: a retry with the same client request key and the same question uses a new unit. Request keys only link audit records, and a unit limits admitted runs, not dollars.
 
-The cap value comes from the cost cap setting in the CDK context, then from an environment variable, then from a default of 40. Only dev uses the default. Production must set the cap in its deployment config, which holds 125, and the config parser refuses a production config without it.
+The cap value comes from the cost cap setting in the CDK context, then from an environment variable, then from a default of 40. Only dev uses the default. Production must set the cap in its deployment config, which holds 125 today, and the config parser refuses a production config without it.
 
 The counter update makes 1 SDK attempt. The code retries it only on a throttling error, with full jitter, at most 2 times. We do not retry a 500 or a timeout, because the write may have happened. The Spend stop read uses a separate client with 3 SDK attempts.
 
@@ -35,12 +35,12 @@ We accept one gap. The state can change between the read and the update, which a
 **Layer 3: AWS Budgets (late, authoritative money backstop).** Both budgets filter on the project cost tag.
 
 - **Monthly budget.** The default is 84 USD, which is a month at the default cap: 40 x 30 x 0.07. Production uses 263 USD.
-- ACTUAL above 100 % goes to the Budget watcher topic and trips the Spend stop. The Budget watcher is the Lambda that subscribes to that topic and sets `engaged`.
-- ACTUAL above 50 % and 80 %, and FORECASTED above 100 %, go to the OpsAlerts topic.
+- Monthly budget: ACTUAL above 100 % goes to the Budget watcher topic and trips the Spend stop. The Budget watcher is the Lambda that subscribes to that topic and sets `engaged`.
+- Monthly budget: ACTUAL above 50 % and 80 %, and FORECASTED above 100 %, go to the OpsAlerts topic.
 - **Daily budget.** The default is 20 USD. ACTUAL above 100 % alerts OpsAlerts only.
 - **Cost Anomaly Detection.** 1 subscription, `IMMEDIATE`, total impact of 10 USD or more, to OpsAlerts. It only alerts.
 
-A Budgets notification has 1 SNS subscriber, so the ops team learns of a trip from the `SpendStopSet` alarm. After a monthly trip, an operator resets the Spend stop by hand, because Budgets does not re-arm it in the same month: "Actual alerts are only sent out once per budget, per budget period" (AWS docs: [Best practices for AWS Budgets](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-best-practices.html)). Until the month ends, only the cap and the alerts protect spend.
+A Budgets notification has 1 SNS subscriber, so the ops team learns of a trip from the `SpendStopSet` alarm. After a monthly trip, an operator resets the Spend stop by hand. Budgets does not re-arm it in the same month: "Actual alerts are only sent out once per budget, per budget period" (AWS docs: [Best practices for AWS Budgets](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-best-practices.html)). Until the month ends, only the cap and the alerts protect spend.
 
 We considered 5 other options:
 

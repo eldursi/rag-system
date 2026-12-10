@@ -1,10 +1,10 @@
 # Code tour: one question through the code
 
-This page follows 1 question from the employee's browser to the audit record. Each step explains what happens in plain words, and then lists the file and the symbol (a function, class or constant name) that does the work. We name symbols and not line numbers, because a symbol stays correct after a refactor and a line number does not ([architecture.md](architecture.md) explains this rule). If a symbol is not found, the code moved, so search for it and trust the code.
+This page follows 1 question from the employee's browser to the audit record. Each step explains what happens in plain words, and then lists the file and the symbol (a function, class or constant name) that does the work. We name symbols and not line numbers, because a symbol stays correct after a refactor and a line number does not ([architecture.md](architecture.md) explains this rule). If a symbol is not found, the code moved. Search for it and trust the code.
 
 The sync is not on this path. For it, read [The ingestion path, end to end](architecture.md#the-ingestion-path-end-to-end). For the languages the code uses, why we chose them and every dependency, read [dependencies.md](dependencies.md). The full list of interfaces and the words for them is in [architecture.md](architecture.md), section 2 and section 7.
 
-Three words carry most of the page:
+Words used below:
 
 - An **interface** is a type in `src/modules/interfaces/`. The core code calls the interface and does not know which AWS service is behind it.
 - An **implementation** is a class in `src/implementations/` that implements an interface with a real AWS service, or a fake for tests.
@@ -46,7 +46,7 @@ The API is a public REST API. By default it checks nothing, an owner-accepted ch
 
 ### 4. API entry (the Lambda entry)
 
-The Lambda entry rejects a bad request before any work starts. It checks the shared secret first when the mode is `secret-header`, then the browser origin, the content type and the body. A rejected request is audited on a best-effort basis.
+It checks the shared secret first when the mode is `secret-header`, then the browser origin, the content type and the body. A rejected request is audited on a best-effort basis.
 
 **Code:** `src/implementations/serving/entry.ts` `handler`; `src/implementations/serving/lambda-handler.ts` `makeApiGatewayHandler`; `src/modules/serving/handler.ts` `MAX_QUERY_CHARS` (4,000)
 
@@ -54,7 +54,7 @@ The Lambda entry rejects a bad request before any work starts. It checks the sha
 
 ### 5. Serving
 
-Serving turns 1 outcome into 2 views. In order to do that, it runs the pipeline under a deadline, and then it builds the HTTP response and the audit record from the same outcome. In mode `secret-header` it also opens the session id of the caller, which is signed, and signs the returned id for the same user.
+Serving runs the pipeline under a deadline, then builds 2 views of the 1 outcome: the HTTP response and the audit record. In mode `secret-header` it also opens the session id of the caller, which is signed, and signs the returned id for the same user.
 
 **Code:** `src/modules/serving/handler.ts` `handleQuery`, `toResponse`, `toAuditRecord`, `statusForError`; `src/modules/serving/session-binding.ts` `openSession`, `signSession`
 
@@ -80,7 +80,7 @@ The cost guard makes 1 strongly consistent read to check the Spend stop, and the
 
 ### 8. Generation
 
-Generation finds the sources and writes the text, and it returns a Draft. The conversation comes first: the Router gives it the answered turns of the Conversation, and it rewrites a follow-up into a standalone question. Then the hybrid retriever embeds the question and queries S3 Vectors with vector and keyword search, which returns the top 12 passages. After that, `Converse` runs with the input-output guardrail inside the call. The Router saves the turn after the Answer policy.
+Generation finds the sources and writes the text, and it returns a Draft. The Router gives it the answered turns of the Conversation, and a follow-up is first rewritten into a standalone question. Then the hybrid retriever embeds the question and queries S3 Vectors with vector and keyword search, which returns the top 12 passages. After that, `Converse` runs with the input-output guardrail inside the call. The Router saves the turn after the Answer policy.
 
 **Code:** `src/modules/interfaces/answer-generation.ts` `AnswerGeneration`; `src/implementations/bedrock/converse-generation.ts` `ConverseGeneration`; `src/implementations/s3vectors/hybrid-retrieval.ts` `hybridRetriever`; `src/implementations/dynamo/dynamo-conversation-store.ts` `DynamoConversationStore`; `src/modules/conversation/conversation.ts` (the saved turn)
 
@@ -134,7 +134,7 @@ The interface has 1 method. It takes the question and the history, and it return
 
 ### The query settings: every query Lambda setting in 1 file
 
-Every setting of the query Lambda has 1 row in 1 file, so every setting has 1 home. A row holds the environment variable, the CDK context key that sets it, whether it is required or optional, the parser with its range, the default and who reads it. The infrastructure parses the context once, writes the variables, and the Lambda reads them at cold start. As a result, a bad value fails synth and cold start with the same message, and a missing required variable fails the cold start. A test checks both sides.
+Every setting of the query Lambda has 1 row in 1 file. A row holds the environment variable, the CDK context key that sets it, whether it is required or optional, the parser with its range, the default and who reads it. The infrastructure parses the context once, writes the variables, and the Lambda reads them at cold start. A bad value fails synth and cold start with the same message, and a missing required variable fails the cold start. A test checks both sides.
 
 | What | Where it lives |
 |---|---|

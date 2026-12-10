@@ -3,14 +3,14 @@
 > **Start page for the company account: `DEPLOYER.md` (repo root).** This page is the reference for each CI job, the production rules and the CI variables. The deploy steps are in `DEPLOYER.md` section 4.
 
 CI (continuous integration) is a set of automatic checks that run on every change, and this page describes our GitLab CI pipeline.
-The pipeline has **not run yet**, because the repo remote is GitHub and the owner names the company GitLab project (`DEPLOYER.md`, owner answer 9).
-Therefore this page states only what the pipeline file defines, and only a real run can prove that the pipeline works.
+The pipeline has **not run yet**. The repo remote is GitHub. The company GitLab project is named by the owner (`DEPLOYER.md`, owner answer 9).
+This page states what the pipeline file defines. Only a real run can prove that the pipeline works.
 
 Where it lives: the pipeline is `.gitlab-ci.yml` at the repo root.
 
 ## Job graph
 
-The pipeline checks every change first and deploys only after a person reviews and approves it, so it has 3 stages: `validate`, `review` and `deploy`.
+The pipeline has 3 stages: `validate`, `review` and `deploy`.
 They run in this order. The `validate` jobs need no AWS credentials, and they run at the same time.
 
 | Job | Stage | Image | Runs | When |
@@ -23,7 +23,7 @@ They run in this order. The `validate` jobs need no AWS credentials, and they ru
 | `deployment:review` | review | `node:24-bookworm` | installs AWS CLI v2 and pnpm, then `pnpm run deploy:review`; writes `deployment-review.json` | manual, with the production rules (below) |
 | `deployment:production` | deploy | `node:24-bookworm` | installs AWS CLI v2 and pnpm, then `pnpm run deploy:production` with the review artifact | manual, with the production rules (below), needs `deployment:review` |
 
-Several jobs need the same setup, so the file holds 2 shared snippets that jobs reuse with `!reference`:
+The file also holds 2 shared snippets. Jobs reuse them with `!reference`:
 
 - `.pnpm-setup` activates pnpm, the package manager that installs the project's dependencies, with Corepack
   (the tool included with Node 24 that downloads the pinned package manager). `packageManager` in
@@ -32,7 +32,7 @@ Several jobs need the same setup, so the file holds 2 shared snippets that jobs 
 - `.awscli-v2-setup` installs AWS CLI v2 (the AWS command-line tool) from the official zip. It then
   checks, without network access, that the `bedrock` and `s3vectors` commands exist.
 
-The image tags follow the version pins, so a version change in one place reaches the pipeline.
+The image tags follow the version pins.
 Node is pinned by `.nvmrc` (24) and Python by `.python-version` (3.14).
 
 Where it lives: `tests/toolchain-pnpm.test.ts` and `tests/toolchain-version.test.ts` enforce the pins.
@@ -40,7 +40,7 @@ Where it lives: `tests/toolchain-pnpm.test.ts` and `tests/toolchain-version.test
 
 ## Gates on the production jobs
 
-A production deploy changes the real account, so 6 rules protect the 2 production jobs, and each rule must pass before a job can run.
+Each rule below must pass before a production job can run. These 6 rules protect the 2 production jobs.
 
 1. **`DEPLOYMENT_ENABLED`.** Both jobs exist only when `$DEPLOYMENT_ENABLED == "true"`. Otherwise the rule is `when: never`.
 2. **Not on merge requests.** A merge request is a proposed change that waits for review. Both rules
@@ -59,7 +59,7 @@ Open item: `deploy-production.ts` does not check `CI_COMMIT_REF_PROTECTED == "tr
 
 ## What the deployer must set
 
-The pipeline file cannot hold credentials or GitLab settings, so the deployer sets the items in the table.
+The deployer sets the items in the table.
 
 | Item | Where | Notes |
 |------|-------|-------|
@@ -69,12 +69,12 @@ The pipeline file cannot hold credentials or GitLab settings, so the deployer se
 | `deployment/production.json` | In the repo | Must hold reviewed, non-placeholder facts. `DEPLOYER.md`, section 3, says how to fill it. |
 | Runner | GitLab project | Docker executor with network access to `docker.io`, `registry.npmjs.org`, `awscli.amazonaws.com` and the package registry. |
 
-The project URL in the `.gitlab-ci.yml` header is a comment. It does not route anywhere, and GitLab ignores it, so the deployer does not edit it.
+The project URL in the `.gitlab-ci.yml` header is a comment. It does not route anywhere, and GitLab ignores it. The deployer does not edit it.
 A pipeline in the real project proves a CI run, and that comment does not.
 
 ## Run the same checks locally
 
-A local run catches most failures before a push. First run `./scripts/toolchain-check.sh`. Then run the commands below, one at a time:
+First run `./scripts/toolchain-check.sh`. Then run the commands below, one at a time:
 
 ```bash
 pnpm install --frozen-lockfile
@@ -86,7 +86,7 @@ zensical build --strict                                # job: documentation
 
 The `eval-gate` job runs `python3 score.py` from `eval/` against `fixtures/evaluation_set.json`, `fixtures/pass_marks.json` and `fixtures/observations-below-pass-mark.json`. It expects exit code 1.
 When `EVAL_OBSERVATIONS` is set, the job also scores that run, and a below-mark score fails the validate stage and blocks deployment review.
-This conflicts with D-213, which says evaluation scores block no release. The pipeline has not run in the destination project, so we must resolve the conflict before relying on either behaviour.
+This conflicts with D-213, which says evaluation scores block no release. The pipeline has not run in the destination project. Resolve the conflict before relying on either behaviour.
 
 For the frontend job, run `cd frontend && pnpm install --frozen-lockfile && pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run pack:check`.
 
@@ -94,7 +94,7 @@ Do not run `deploy:production` locally. Do not set `GITLAB_CI` yourself.
 
 ## What only a real run proves
 
-A local check cannot prove the points below, because each one depends on the runner or the GitLab project. Each needs a real pipeline run.
+A local check cannot prove these points. Each one needs a real pipeline run.
 
 - `corepack enable` works on `node:24` and `node:24-bookworm`, and Corepack downloads the pinned pnpm and accepts its hash.
 - AWS CLI v2 installs on `node:24-bookworm` and the offline command check passes.

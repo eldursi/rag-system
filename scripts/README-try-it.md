@@ -7,7 +7,7 @@ Each step first says in 1 sentence what it will do. Then it runs, shows the impo
 ## Before you start
 
 - Sign in to the dev account with the AWS CLI.
-- Set `EXPECTED_ACCOUNT_ID` to the 12-digit dev account id, because the wizard stops at once if you are signed in to another account.
+- Set `EXPECTED_ACCOUNT_ID` to the 12-digit dev account id. The wizard stops at once if you are signed in to another account.
 - You need `aws`, `curl` and `python3`. Stage 6 also needs the Bruno command line tool, `bru`.
 - Stage 8 (the pause) also needs `pnpm install --frozen-lockfile` in the repo.
 

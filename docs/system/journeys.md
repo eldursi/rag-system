@@ -1,6 +1,6 @@
 # User journeys
 
-We built the system for 3 kinds of people, so we describe it as 3 journeys, each told 1 step at a time.
+These pages follow 3 people through the system, 1 step at a time.
 
 - **The employee** asks a question.
 - **The content owner** publishes, changes or removes a page.
@@ -10,7 +10,7 @@ Each journey describes what the person does and what happens as a result. Reader
 
 ## The 3 people and where their journeys meet
 
-Although the 3 people never use the system in the same way, their journeys meet at 3 places. Each place is something that 2 or more of them depend on.
+The journeys meet at 3 places:
 
 - **The corpus** connects the content owner to the employee.
 - **The API** connects the employee to the system.

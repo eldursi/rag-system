@@ -3,8 +3,6 @@
 Internal, org-wide question answering over the GitLab Markdown and Confluence pages configured for import, on AWS
 **eu-west-1**.
 
-We built it so that employees can ask questions in Backstage and get an answer they can check.
-
 - **Ask:** users ask in Backstage, which has a chat widget and a backend plugin. The system returns a grounded answer with citations, or a refusal. A follow-up question continues the same conversation.
 - **Engine:** the answer comes from a vector plus keyword search on the S3 Vectors index that a Bedrock Knowledge Base fills. A Bedrock `Converse` call then writes it, with an `eu.` Claude profile and a guardrail.
 - **Sync:** a twice-daily sync imports changed Markdown and page text, and a large first sync resumes across runs.

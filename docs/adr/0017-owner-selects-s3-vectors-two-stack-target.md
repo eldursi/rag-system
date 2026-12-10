@@ -9,9 +9,9 @@
 
 A Bedrock Knowledge Base is the AWS service that chunks documents, embeds them and indexes them for search. It can keep its vectors in a store that Bedrock manages completely, which is a Managed Knowledge Base, or in a store that we own. S3 Vectors is the AWS vector storage in S3, and a classic `VECTOR` Knowledge Base can use it.
 
-With a Managed Knowledge Base we could not own the vector store, because the index stays invisible and the search and chunking settings stay with Bedrock. In addition, the AWS page on creating a managed knowledge base does not state where its managed embedding model and reranker run, so EU residency of those models is unconfirmed.
+With a Managed Knowledge Base we could not own the vector store. The index stays invisible, and the search and chunking settings stay with Bedrock. In addition, the AWS page on creating a managed knowledge base does not state where its managed embedding model and reranker run, so EU residency of those models is unconfirmed.
 
-We chose S3 Vectors for cost. It stores and queries vectors in S3, with no cluster to run and a charge only for stored vectors and for each query, and AWS states that it cuts the cost of vector operations by up to 90 % compared to specialized vector databases. Against a Managed Knowledge Base the cost difference is small, because at about 25 daily users a Managed Knowledge Base costs about 3 to 8 USD a month more. There the reason is owning the vector store.
+We chose S3 Vectors for cost. It stores and queries vectors in S3, with no cluster to run and a charge only for stored vectors and for each query, and AWS states that it cuts the cost of vector operations by up to 90 % compared to specialized vector databases. Against a Managed Knowledge Base the cost difference is small: at about 25 daily users a Managed Knowledge Base costs about 3 to 8 USD a month more. There the reason is owning the vector store.
 
 ## Decision
 
@@ -23,15 +23,15 @@ Owning the bucket gives us 3 things:
 2. EU certainty: Titan Text Embeddings V2 runs in eu-west-1.
 3. Our own conversation store and answer prompt: the Converse path calls the models directly, so nothing depends on a Bedrock-managed session.
 
-Hybrid search combines full-text and semantic retrieval, and the Knowledge Base APIs offer no hybrid search on S3 Vectors. Therefore the query Lambda queries S3 Vectors itself for hybrid retrieval, and there is no separate semantic-only retrieval option. It then makes 1 Bedrock `Converse` call with the input-output guardrail and runs the answer policy on the result. Follow-up questions keep their context in the conversation table.
+Hybrid search combines full-text and semantic retrieval, and the Knowledge Base APIs offer no hybrid search on S3 Vectors. For that reason the query Lambda calls S3 Vectors `QueryVectors` itself for hybrid retrieval. There is no separate semantic-only retrieval option. It then makes 1 Bedrock `Converse` call with the input-output guardrail and runs the answer policy on the result. Follow-up questions keep their context in the conversation table.
 
-This is the 1 answer path, and 3 rules go with it:
+This is the 1 answer path, and 3 points go with it:
 
 - **No rollback path.** There is no `RetrieveAndGenerate` path. To undo a change, deploy an earlier commit.
 - **No exact tier.** Hybrid search alone finds Identifiers, and there are no "Related pages" links.
 - **Rerank is optional.** A reranker is a model that reorders retrieved passages by relevance.
 
-A deploy that sets a reranker model turns Rerank on. Retrieval then fetches 100 passages by default, Rerank keeps 20 by default, and Converse gets those 20, most relevant first. This is the Anthropic contextual retrieval setup, which we adopted without our own measurement (owner decision). Without a reranker model, retrieval returns 12 passages by default and no Rerank step runs. The reranker is Amazon Rerank 1.0 in eu-central-1, because no reranker model exists in eu-west-1.
+A deploy that sets a reranker model turns Rerank on. Retrieval then fetches 100 passages by default, Rerank keeps 20 by default, and Converse gets those 20, most relevant first. This is the Anthropic contextual retrieval setup, which we adopted without our own measurement (owner decision). Without a reranker model, retrieval returns 12 passages by default and no Rerank step runs. The reranker is Amazon Rerank 1.0 in eu-central-1. No reranker model exists in eu-west-1.
 
 Bedrock Knowledge Bases chunk, embed and index the corpus, and we do not build or keep a second, self-managed pipeline (chunking, embeddings, vector store) as a contingency. That work is a second product.
 
@@ -45,7 +45,7 @@ We also considered a measured comparison between engines. We did not run one, be
 2. **No agentic multi-hop retrieval.** Every path is single pass.
 3. **Metadata cap: 1 KB and 35 keys per vector.** The importer excludes a document at 921 bytes or 30 keys.
 4. **`eu.` inference profiles route across EU Regions.** An inference profile is a Bedrock model address that can serve a request from several Regions. The data stays in the EU, not strictly in eu-west-1.
-5. **No measured comparison happened.** The owner spot check of about 30 real questions has not run, because the real GitLab source returned HTTP 401 at the last attempt. Dev holds the 11 sample pages.
+5. **No measured comparison happened.** The owner spot check of about 30 real questions has not run. The real GitLab source returned HTTP 401 at the last attempt. Dev holds the 11 sample pages.
 6. **No fallback pipeline exists.** If Bedrock Knowledge Bases fail to meet a need, no second pipeline is available.
 
 We revisit the choice of a Managed Knowledge Base if the owner drops the requirement to own the vector store.

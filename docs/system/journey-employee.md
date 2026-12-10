@@ -1,6 +1,6 @@
 # Journey 1: An employee asks a question
 
-An employee uses the "Ask the docs" chat in Backstage to ask about indexed documents. This page follows one question from the moment it is typed until the answer, a refusal or an error comes back.
+An employee uses the "Ask the docs" chat in Backstage to ask about indexed documents.
 
 ## Ask and read the answer
 
@@ -19,7 +19,7 @@ A follow-up question uses the last 6 turns of the conversation. Conversation dat
 
 ## Give feedback
 
-Feedback tells the team whether an answer or a refusal helped. Use the thumbs-up or thumbs-down button below it.
+Use the thumbs-up or thumbs-down button below an answer or refusal.
 
 Thumbs-down opens a short report. Select 1 category and add a comment, both optional, then select "Send report". Feedback does not change the answer, and if the submission fails, the chat shows an error.
 
@@ -61,7 +61,7 @@ Besides a refusal, the chat can show a freshness warning, which does not block a
   Answers leave that document out.
 - The sync could not read a whole GitLab project or Confluence space. Answers use its older text.
 
-The warning stays until someone fixes the cause at the source, so tell the service owner if it stays. Both warnings can appear together.
+The warning stays until someone fixes the cause at the source. Tell the service owner if it stays. Both warnings can appear together.
 
 ## How a question uses the daily cap
 

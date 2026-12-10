@@ -9,9 +9,9 @@
 
 Ingestion is the part of the system that copies GitLab and Confluence pages into the corpus and asks the Knowledge Base to index them. It runs as 6 Lambdas: the GitLab importer, the Confluence importer, the cleanup of removed projects or spaces, the acceptance Lambda, the finalisation Lambda and the index queue consumer.
 
-Node.js and TypeScript are Dunelm's main programming language and runtime, and the query Lambda and every other Lambda in the system already use them. Ingestion needs nothing that only another language provides, because it calls the GitLab and Confluence REST APIs and a small set of AWS services.
+Node.js and TypeScript are Dunelm's main programming language and runtime, and the query Lambda and every other Lambda in the system already use them. Ingestion needs nothing that only another language provides: it calls the GitLab and Confluence REST APIs and a small set of AWS services.
 
-A second language for ingestion would therefore add a second toolchain, a second test runner and a second layering rule. Additionally, the query Lambda and ingestion share contracts, such as the shape of an index request. With 2 languages, each of those contracts exists twice, and 2 test suites must keep the copies in step.
+A second language for ingestion would add a second toolchain, a second test runner and a second layering rule. Additionally, the query Lambda and ingestion share contracts, such as the shape of an index request. With 2 languages, each of those contracts exists twice, and 2 test suites must keep the copies in step.
 
 ## Decision
 
@@ -30,11 +30,11 @@ We also considered putting the code in the query Lambda's folder. We did not cho
 
 ## Consequences
 
-Ingestion and the query Lambda share 1 toolchain, with 1 language, 1 test runner and 1 layering rule, and they share contract types directly. As a result, no production code is Python, and a test fails on any `.py` file under the ingestion folder. Python stays in the repository only for the evaluation code and for `zensical`, the docs builder.
+Ingestion and the query Lambda share 1 toolchain, with 1 language, 1 test runner and 1 layering rule, and they share contract types directly. No production code is Python, and a test fails on any `.py` file under the ingestion folder. Python stays in the repository only for the evaluation code and for `zensical`, the docs builder.
 
 Ingestion depends on 5 AWS SDK packages, and the owner approved them.
 
-The HTTP client for the source APIs refuses redirects. Therefore no access token follows a redirect to another host.
+The HTTP client for the source APIs refuses redirects. So no access token follows a redirect to another host.
 
 We revisit this decision if Dunelm changes its main language, or if ingestion needs a library that exists only for another language.
 

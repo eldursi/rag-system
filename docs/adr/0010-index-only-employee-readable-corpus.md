@@ -9,7 +9,7 @@
 
 We answer questions from a corpus of GitLab Markdown and Confluence pages, and everyone with access to Backstage, the portal that hosts the chat, can read what is indexed.
 
-Source systems restrict content, so a Confluence space, a GitLab project or an S3 prefix can be readable by a single team. If such content enters the corpus, any employee can read it through an answer, because retrieval does not know who asks. Access control per document would need identity-aware retrieval, which means copying source permissions, filtering documents by user and splitting retrieval by team. We do not have these.
+Source systems restrict content. A Confluence space, a GitLab project or an S3 prefix can be readable by a single team. If such content enters the corpus, any employee can read it through an answer, because retrieval does not know who asks. Access control per document would need identity-aware retrieval, which means copying source permissions, filtering documents by user and splitting retrieval by team. We do not have these.
 
 An exporter indexes every page that its service account can read in the configured scope. The service account therefore decides what enters the corpus.
 
@@ -28,7 +28,7 @@ We do not copy source permissions, we do not filter documents by user and we do 
 
 This rule is about the corpus, not the network. When the API runs without protection, anyone who learns the URL can read the corpus. The shared-secret mode keeps out callers who know only the URL, but it is a shared secret and not access per user. The corpus rule therefore applies in both modes.
 
-Corpus authors can also steer answers. A person who can edit an indexed page can plant text on it, such as instructions or a phishing link. The system repeats that text with a citation, and the grounding check passes it, because grounding checks faithfulness to the corpus and not truth. Three controls limit this: the service-account rule, the edit controls of each source and the input-output guardrail.
+Corpus authors can also steer answers. A person who can edit an indexed page can plant text on it, such as instructions or a phishing link. The system repeats that text with a citation, and the grounding check passes it, because grounding checks faithfulness to the corpus and not truth. The controls are the service-account rule, the edit controls of each source and the input-output guardrail.
 
 We considered a code check of the GitLab project visibility. We did not build it.
 

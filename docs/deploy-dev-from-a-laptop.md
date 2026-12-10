@@ -5,8 +5,8 @@
 A developer, or a coding agent, deploys the RAG system to a dev AWS account from a laptop, and this page walks through it.
 We give the copy-and-paste path first. The test steps follow, then the first-time setup of a new account, and the background comes last.
 
-Run every command from the repo root, in 1 zsh terminal. Every step ends with a **Worked when** line that a command can check,
-so when a check fails, stop at that step. A guided option exists: run `scripts/try-it.sh` (see `scripts/README-try-it.md`).
+Run every command from the repo root, in 1 zsh terminal. Every step ends with a **Worked when** line that a command can check.
+If a check fails, stop at that step. A guided option exists: run `scripts/try-it.sh` (see `scripts/README-try-it.md`).
 
 Pick your case:
 
@@ -19,7 +19,8 @@ Pick your case:
 
 Use this section when both stacks exist, for example after you pull new code.
 
-**Each deploy replaces the whole configuration.** CDK does not remember the `--context` values of the last deploy, so a value that you leave out goes back to its default.
+**Each deploy replaces the whole configuration.** CDK does not remember the `--context` values of the last deploy.
+A value that you leave out goes back to its default.
 A deploy without the source settings, for example, deletes the 2 sync machines (ImportSource and IndexSource). Pass the same settings every time.
 
 1. Sign in. The session lasts some hours; sign in again when a command says the credentials expired.
@@ -132,7 +133,7 @@ A deploy without the source settings, for example, deletes the 2 sync machines (
 
 The full message is `Cannot update export RagIngestionStack:ExportsOutputRef<name> as it is in use by RagRetrievalStack`.
 It appears when the change replaces a `RagIngestionStack` resource that `RagRetrievalStack` reads, for example SystemStateTable
-(CDK id `FreshnessTable`) after a key change. CloudFormation refuses the change and rolls `RagIngestionStack` back, so nothing changed.
+(CDK id `FreshnessTable`) after a key change. CloudFormation refuses the change and rolls `RagIngestionStack` back. Nothing changed.
 Deploying the stacks in another order does not help, because `RagRetrievalStack` depends on
 `RagIngestionStack` and the ingestion stack always deploys first.
 
@@ -188,7 +189,7 @@ Run the quick check after each deploy. Run the Bruno collection and a sync when 
 
 ### Quick check
 
-The check asks 2 questions that count against the daily question cap (default 40), so run it once.
+The check asks 2 questions that count against the daily question cap (default 40). Run it once.
 With the mock, run [A sync](#a-sync) first, so that the mock pages are in the index.
 
 1. Read the API URL and run the check.
@@ -272,7 +273,7 @@ Any other result means a real fault. The common ones are these:
 
 ### A sync
 
-A sync needs a source. ImportSource reads 1 source and sends an index request to a queue, and the queue then starts IndexSource,
+A sync needs a source. ImportSource reads 1 source and sends an index request to a queue. The queue starts IndexSource,
 which runs as `<source>-<run name>`. The page on connecting data sources describes the flow and the real-source details.
 
 1. Start ImportSource for GitLab with a named run.

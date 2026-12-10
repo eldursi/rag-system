@@ -1,6 +1,6 @@
 # Journey 3: The deployer and the owner
 
-The system only works once someone has decided what it may read, what it may spend and which model it uses, and someone else has put those decisions into a deployment. This page explains who decides, who deploys, and what must happen next.
+This page explains who decides, who deploys, and what must happen next.
 
 - The Owner decides sources, cost limits, and risk.
 - The Deployer changes the agreed settings and deploys. The Deployer does not change code.
@@ -32,7 +32,7 @@ Another person then reviews the merge request, and GitLab runs the 5 validation 
 
 ### Review and deploy
 
-Production changes only after a reviewed diff and written approval. The Deployer starts the review job and reads the full diff, and the Owner gives written approval.
+The Deployer starts the review job and reads the full diff, and the Owner gives written approval.
 
 The Deployer then starts the production job. It deploys only the reviewed revision and configuration. The first deploy takes about 15 to 30 minutes.
 
@@ -40,7 +40,7 @@ If either stack fails, read the first failed event. Stop and report the failure.
 
 ### Prove the service works
 
-A successful deploy does not yet prove that the service answers questions, so we finish with these steps:
+After a successful deploy:
 
 1. The AWS administrator confirms the alert email.
 2. The AWS administrator stores a token for each configured source in Secrets Manager.
@@ -60,7 +60,7 @@ The cost tag can take up to 24 hours to appear and up to 24 more hours to activa
 
 ### Run the checks
 
-Before a dev deploy, the Developer checks that the laptop is ready. The Developer runs:
+The Developer runs:
 
 ```bash
 AWS_PROFILE=<profile> ./scripts/deploy-dev.sh --checks
@@ -80,11 +80,11 @@ The Developer runs:
 ./scripts/deploy-dev.sh --deploy
 ```
 
-The Developer must approve the IAM prompt. The script then prints a quick check, and the Developer runs it. The command deploys the 2 stacks to the dev account. It never deploys production from a laptop.
+The Developer must approve the IAM prompt. The `--yes` option skips this prompt for a terminal-less agent. The script then prints a quick check, and the Developer runs it. The command deploys the 2 stacks to the dev account. It never deploys production from a laptop.
 
 ## Settings rules
 
-The production settings file accepts only values that follow these rules.
+The production settings file follows these rules.
 
 | Setting | Rule |
 |---|---|

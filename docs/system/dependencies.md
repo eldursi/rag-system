@@ -7,8 +7,6 @@ Before we change a package, we check the lock files. For a new dependency, we fo
 
 ## 2 languages
 
-We write almost everything in TypeScript, and we use Python only for the offline evaluation suite and the docs builder. No Lambda runs Python.
-
 | Language | Where | Runtime |
 |---|---|---|
 | TypeScript | The query Lambda (`src/`), the ingestion Lambdas that import GitLab and Confluence pages into S3 and run the index steps (`ingestion/`, ADR-0025), the CDK stacks (`infra/`), the scripts (`scripts/`), the 2 Backstage plugins with the chat widget (`frontend/`) | Node.js 24 (`engines` in `package.json`; `Runtime.NODEJS_24_X` in `infra/constructs/query-api-construct.ts` and `infra/constructs/import-lambda.ts`) |
@@ -16,7 +14,7 @@ We write almost everything in TypeScript, and we use Python only for the offline
 
 ### Why these 2 languages
 
-TypeScript carries the system because the contracts between the API, the infrastructure and the Lambda live in one language, and the compiler and the checks can enforce them there. The table gives each reason, and the Proof column names the code that shows it.
+The table gives each reason, and the Proof column names the code that shows it.
 
 | Language | Reason | Proof |
 |---|---|---|
@@ -112,8 +110,6 @@ functions run the pinned SDK version and not the runtime's. The setting is `bund
 
 ## Backend / infra — dev dependencies
 
-The dev dependencies build, test and lint the backend and the CDK stacks.
-
 | Package | Range | Resolved | Why it's here |
 |---|---|---|---|
 | `aws-cdk-lib` | `^2.277.0` | 2.277.0 | All infra constructs (see `services.md`) |
@@ -154,7 +150,7 @@ It calls the backend plugin, not the RAG API.
 
 ### Backstage backend plugin (`frontend/packages/backstage-plugin-rag-backend`)
 `@internal/plugin-rag-backend` serves `POST /query` and `POST /feedback` behind Backstage sign-in. It
-forwards each request to the RAG API with a hashed `x-rag-user` and, when configured, the shared secret.
+forwards to the RAG API with a hashed `x-rag-user` and, when configured, the shared secret.
 The header logic is in `frontend/packages/backstage-plugin-rag-backend/src/router.ts`.
 
 | Package | Range | Why |
@@ -195,7 +191,7 @@ These notes are the reviewer's judgement (INFERRED). High means a change can los
 ### 1. S3 Vectors is L1-only (High)
 
 S3 Vectors is the production vector store. CDK has no L2 construct for it, so we use the raw L1 resources for the vector bucket and the index, and CDK makes no checks on them.
-As a result, chunking cannot change after the data source exists, and a change to the non-filterable metadata keys replaces the index.
+Chunking cannot change after the data source exists, and a change to the non-filterable metadata keys replaces the index.
 This is the highest-impact dependency in the repo.
 
 Mitigation: the list of settings that cannot change in place, in root `AGENTS.md`.
@@ -204,14 +200,14 @@ Where it lives: `infra/constructs/s3-vectors-kb-construct.ts` (`CfnVectorBucket`
 ### 2. Material-UI v4 in the Backstage plugin (Medium)
 
 The plugin uses the legacy v4 line of Material-UI (`@material-ui/core 4.12.4` and `@material-ui/icons 4.11.3`), because the targeted Backstage version forces this choice.
-As a result, that part of the frontend uses an unmaintained UI toolkit.
+That part of the frontend uses an unmaintained UI toolkit.
 
 Mitigation: review row FE-10 (replace after FE-4).
 
 ### 3. Node 24 for build and run (Low)
 
 CI builds on the `node:24` image, the frontend floor is `>=24`, and every Node Lambda runs Node 24. Bundling runs on the CI or laptop Node.
-Therefore a Node API that the Lambda runtime lacks fails at cold start, not in `pnpm run check`.
+A Node API that the Lambda runtime lacks fails at cold start, not in `pnpm run check`.
 
 Mitigation: the same major version everywhere.
 Where it lives: `.gitlab-ci.yml`, `frontend/package.json` (`engines.node`), `Runtime.NODEJS_24_X` (`NODEJS_24_X`).
@@ -225,13 +221,13 @@ Mitigation: review row FE-8.
 ### 5. Every Node Lambda bundles its own AWS SDK (Low)
 
 The query Lambda, the Budget watcher, the eval runner and the 6 ingestion Lambdas bundle the pinned `@aws-sdk/*` clients into each artifact.
-As a result, the artifacts are larger, and an AWS SDK CVE needs a redeploy of every function, not only a runtime rollover. We accept this on purpose, because the functions run the pinned SDK version.
+The artifacts are larger, and an AWS SDK CVE needs a redeploy of every function, not only a runtime rollover. We accept this on purpose, because the functions run the pinned SDK version.
 
 Where it lives: `bundling: { externalModules: [] }`, set on each of these functions (`ingestionFunction` for the ingestion Lambdas).
 
 ### 6. Vendored Mermaid has no dependency tracking (Low)
 
-A 3.4 MB minified bundle sits in `docs/javascripts/`, and the vendored woff2 fonts are the same. Therefore `pnpm audit` and Dependabot-style tools cannot see them.
+A 3.4 MB minified bundle sits in `docs/javascripts/`, and the vendored woff2 fonts are the same. `pnpm audit` and Dependabot-style tools cannot see them.
 A refresh is a manual re-vendor, which is acceptable for an internal docs site.
 
 ### 7. The root lint is thin (Low)

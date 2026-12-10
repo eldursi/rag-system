@@ -14,7 +14,7 @@ We keep AWS and SaaS products out of the core and the modules of the query code.
 with no AWS types, so the core stays testable. A single rule, "every port has 2 or more adapters", mixes 2 separate
 concerns: keeping AWS out of the core, and real substitution in production.
 
-The rule breaks as soon as a fake counts as the second adapter. Answer generation shows this: it has 1 production
+The rule breaks when a fake counts as the second adapter. Answer generation shows this: it has 1 production
 adapter, the Converse adapter, and 1 fake. That is "1 real adapter plus a fake", which only looks like a seam. A fitness
 test that counts the fake then reports a seam that does not exist, and a reader plans a substitution that no production
 code supports.
@@ -37,7 +37,7 @@ adapter, and a second engine is a new adapter behind it. The seams of these port
 the fake stay, and they are not substitution points. An EventBridge Pipe sends the feedback email, so no SNS port
 exists.
 
-Ingestion follows the same split and is TypeScript ([ADR-0025](0025-ingestion-runs-on-nodejs.md)). GitLab and
+Ingestion is TypeScript ([ADR-0025](0025-ingestion-runs-on-nodejs.md)). GitLab and
 Confluence are 2 scope adapters on 1 engine, which runs the scope. The engine's S3 adapters are the corpus store and
 the state store. The ingestion code lives in 3 folders: `ingestion/core`, `ingestion/sources` and `ingestion/aws`.
 

@@ -4,7 +4,7 @@
 
 This guide is for the person who installs "Ask the docs" in the company Backstage app. "Ask the docs" lets people ask a question and get an answer with sources from the company documents.
 
-The guide covers 2 private packages. Because neither package is on a package registry, we install them in 1 of 2 ways:
+The guide covers 2 private packages. Neither package is on a package registry. There are 2 ways to install them:
 
 - **From 2 tarballs** (sections 1 and 2). A tarball is a single `.tgz` file that holds the package.
 - **By copying the source into the Backstage repository** (section 2b). Backstage keeps plugins in the host repository by convention.
@@ -33,7 +33,7 @@ Run these steps in the RAG repository, in the `frontend/` folder.
 3. `cd packages/backstage-plugin-rag && pnpm pack`
 4. `cd ../backstage-plugin-rag-backend && pnpm pack`
 
-Step 2 runs the type check and the tests for both packages. Then `pack:check` packs both and proves that they work outside this repository. Steps 3 and 4 write `internal-plugin-rag-0.1.0.tgz` and `internal-plugin-rag-backend-0.1.0.tgz`. Each tarball holds everything it needs, so the Backstage repository (the host) needs no other repository.
+Step 2 runs the type check and the tests for both packages. Then `pack:check` packs both and proves that they work outside this repository. Steps 3 and 4 write `internal-plugin-rag-0.1.0.tgz` and `internal-plugin-rag-backend-0.1.0.tgz`. Each tarball holds everything it needs. The Backstage repository (the host) needs no other repository.
 
 ## 2. Add the packages to the Backstage repository
 
@@ -131,7 +131,7 @@ We can deploy the RAG API with `apiProtection: secret-header` (ADR-0020). In thi
    (`sharedSecret: ${RAG_SHARED_SECRET}`). `config.d.ts` marks it `visibility: secret`. The plugin then
    sends the header on every call. Never commit the value.
 
-The query Lambda (the AWS function that answers questions) reads the secret once each time it starts from cold. Therefore a running (warm) Lambda keeps the old value after you change the secret, and you can expect 403 errors until both sides hold the same value.
+The query Lambda (the AWS function that answers questions) reads the secret once each time it starts from cold. So a running (warm) Lambda keeps the old value after you change the secret. Expect 403 errors until both sides hold the same value.
 
 AWS states no exact maximum life for a warm Lambda, but Lambda ends each one "every few hours", even under constant use (AWS docs: Understanding the Lambda execution environment lifecycle, https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtime-environment.html, read 2026-12-03). So plan a change of the secret as a short outage of the chat.
 

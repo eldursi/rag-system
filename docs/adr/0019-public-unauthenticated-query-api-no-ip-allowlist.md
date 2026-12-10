@@ -21,14 +21,14 @@ This is a confidentiality risk, not only a cost risk. In effect, the corpus is p
 
 We put no resource policy, no authorizer and no IP allowlist on the API, and the default protection mode is `none`. In that mode the Lambda checks no secret. The owner accepts the risk above, and the default `none` stands. A second mode, `secret-header`, exists but is not the default.
 
-Because the API itself does not restrict callers, we rely on cost and abuse controls:
+Cost and abuse controls:
 
 - The query Lambda has a reserved concurrency of 20, which sets aside 20 Lambda slots for it.
 - The API stage throttle, which is the request rate limit of the stage, is 3 requests per second with a burst of 10.
 - A daily question cap and the budgets apply.
 - The Backstage backend plugin limits `/query` only: 1 question in flight per user, 10 a minute with a burst of 5 per user, and 18 in flight in total. Over a limit, the plugin answers 429 with `Retry-After: 5`.
 
-A caller who skips Backstage skips its limits, so only the stage throttle, the reserved concurrency and the daily cap remain. AWS applies stage throttles on a best-effort basis: in dev, 40 parallel requests passed a burst of 10.
+A caller who skips Backstage skips its limits. Only the stage throttle, the reserved concurrency and the daily cap remain. AWS applies stage throttles on a best-effort basis: in dev, 40 parallel requests passed a burst of 10.
 
 The API has no WAF, which is AWS's web application firewall. A rate-based rule counts requests, not Lambda slots, and reacts late.
 

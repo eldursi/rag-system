@@ -75,7 +75,7 @@ flowchart TD
     QFN -->|"1 audit record"| AUD
 ```
 
-**Part 2 of 3 - the sync (`RagIngestionStack`).** The sync machines and the queue exist only when at least 1 source is configured. Each source has its own schedule and its own **ImportSource** execution, and the 2 executions share no step, so neither waits for the other. After a safe import, a source sends 1 index request to 1 shared queue. A consumer Lambda then starts 1 **IndexSource** run, which indexes the source. A scheduled import skips while a running import or an active indexing job of its source holds the source lock.
+**Part 2 of 3 - the sync (`RagIngestionStack`).** The sync machines and the queue exist only when at least 1 source is configured. Each source has its own schedule and its own **ImportSource** execution, and the 2 executions share no step, and neither waits for the other. After a safe import, a source sends 1 index request to 1 shared queue. A consumer Lambda then starts 1 **IndexSource** run, which indexes the source. A scheduled import skips while a running import or an active indexing job of its source holds the source lock.
 
 Each dashed box is 1 execution. Read each row from left to right: import, store, index request, indexing. The DynamoDB box below the rows holds the source lock that passes from ImportSource to IndexSource. The orange band marks where failures show: 1 email per failed run, and the freshness alarm per source.
 
@@ -117,7 +117,7 @@ flowchart TD
 
 ## 1. Components and dependency edges
 
-This section shows the hexagonal shape of `src/`: the core sits in the middle, interfaces surround it, and implementations lie outside. Read the arrows as "depends on". `modules/` points only at `interfaces/`, and only `implementations/` touch AWS. In order to keep that true, 1 wiring file names the implementations, and for the query Lambda that file is `compose.ts` (parts 1 to 4).
+This section shows the hexagonal shape of `src/`: the core sits in the middle, interfaces surround it, and implementations lie outside. Read the arrows as "depends on". `modules/` points only at `interfaces/`, and only `implementations/` touch AWS. 1 wiring file names the implementations (AGENTS.md rule 3), and for the query Lambda that file is `compose.ts` (parts 1 to 4).
 
 The interfaces folder holds 8 interface files, all for the query Lambda. The feedback email has no code in `src/`, because an EventBridge Pipe sends it. `AnswerGeneration` hides the answer engine. Its 1 production implementation, Converse with hybrid retrieval, returns a Draft: the answer text, its Evidence and its steps. A fake returns a canned Draft for tests. The wiring file reads its settings only through 1 function.
 
@@ -1141,7 +1141,7 @@ that the next scheduled `AcquireImport` makes 1 Bedrock read and then recovers t
   ImportSource does not wait for IndexSource.
 - Bedrock allows 1 active ingestion job per Knowledge Base (Service Quotas: default 1, not adjustable), so an active job can block a start. After 3 retries, IndexSource keeps the source lock only while its own data source has
   an active job. A scheduled import skips while a source job is active.
-- An uncertain start does not prove that the job stopped, so IndexSource keeps the source lock. The next schedule makes
+- An uncertain start does not prove that the job stopped. IndexSource keeps the source lock. The next schedule makes
   1 Bedrock read: of the recorded job, or, with no recorded job, of the active jobs.
   With no running job it takes over. A failed read skips.
 - An unsafe import marks draining. The causes are a child that may still write, a deferred removed scope, a failed Map Run or a cleanup
@@ -1219,7 +1219,7 @@ the other resources are native, with 2 exceptions:
 
 - A custom resource, always on, turns on full-text search on the vector index. The native CloudFormation
   property fails in eu-west-1 with a 403.
-- With the context setting `invocationLogging=on`, 1 custom resource sets Bedrock model invocation logging, because
+- With the context setting `invocationLogging=on`, 1 custom resource sets Bedrock model invocation logging.
   CloudFormation has no resource type for it.
 
 ```mermaid
@@ -1240,7 +1240,7 @@ flowchart TD
 
 **Behaviour of the checks.**
 
-- CloudFormation supports a Managed Knowledge Base natively, so Managed-KB work uses the native type, not a custom resource.
+- CloudFormation supports a Managed Knowledge Base natively. Managed-KB work uses the native type, not a custom resource.
 - An application inference profile has a random ID, so the `eu.` prefix rule cannot see where it routes. The
   deploy tools resolve the profile and refuse a destination outside the EU set.
 - The query Lambda's environment comes only from the env contract file. Synth fails on a variable that the
@@ -1260,7 +1260,7 @@ flowchart TD
 > profile. The deploy tools resolve every profile and refuse a destination Region outside the EU set. No diagram names a model ID.
 
 > **Mermaid lint.** `pnpm run lint:mermaid` checks these diagrams. It fails the
-> build on a semicolon inside a fenced mermaid block. Mermaid reads `;` as a statement separator, so 1 stray
+> build on a semicolon inside a fenced mermaid block. Mermaid reads `;` as a statement separator, and 1 stray
 > semicolon blanks that diagram and every diagram after it.
 
 ---
@@ -1275,7 +1275,7 @@ The sections above explain the design in plain words. This table holds the exact
 | 1. Components | `src/modules/interfaces/` holds the 8 interface files. The wiring file is `compose.ts` (AGENTS.md rule 3). It reads its settings only through `readQuerySettings` (`contracts/query-settings.ts`). |
 | 2. Deployment | The state table is `SystemStateTable`. The docs stack is `RagDocsStack`, added by `--context docsStack=true`. `contracts/query-settings.ts` holds `parseQueryContext` and `toQueryLambdaEnv`. The embedding model is context `embeddingModelArn`, and changing it is D-22. Sync resources are in `infra/ingestion-stack.ts`, and each importer's reserved concurrency is `sourceImport.<source>.concurrency`. The feedback email has no daily cap (D-270). The feedback endpoint is `/feedback`, and its alarm is `FeedbackNotifyDlqAlarm`. |
 | 3. Document ingestion | The ImportSource input is `{"source":"n"}`. The scope run is `ingestion/core/scope-run.ts`. The source lock is `lock#n`, and its owner is `import#<run>` or `index#<run>`. The start call is `StartIngestionJob`. The label is `deprecated`, and the stored metadata is `deprecated: true` in the `.metadata.json` file. An unreadable project or space keeps its documents (D-74). |
-| 4. Question to answer | The grounding check runs in `AnswerPolicy`. The call is `Converse`, and the vector query is `QueryVectors`.  The session id travels in header `sessionId` of `x-rag-session-id`, the table is `ConversationTable`, the rewrite is in `ConverseGeneration`, and the expiry rule is D-268. The signed user header is `x-rag-user`, and the audit field is `sessionHash`. |
+| 4. Question to answer | The grounding check runs in `AnswerPolicy`. The call is `Converse`, and the vector query is `QueryVectors`.  The `sessionId` travels in the header `x-rag-session-id`, the table is `ConversationTable`, the rewrite is in `ConverseGeneration`, and the expiry rule is D-268. The signed user header is `x-rag-user`, and the audit field is `sessionHash`. |
 | 5. Data flow | The job starts with `StartIngestionJob`. |
 | 6. Sync machines | Constructs: `infra/constructs/import-source-construct.ts`, `infra/constructs/import-batch-steps.ts` and `infra/constructs/index-source-construct.ts`. Metric `LastCompleteSyncUpdated`, log line `RAG_SYNC_METRIC_FAILED`, alarm `SourceFreshnessAlarm-n`. Bedrock reads are `GetIngestionJob` and `ListIngestionJobs`. The index request fails with `LockLost`. The lock moves from `import#<importId>` to `index#<name>`. The consumer run name is `<source>-<import id>`. Event counts come from `GetExecutionHistory`. The redrive denial is `SyncNoRedrive`. The dev mock acceptance is D-265. |
 | 7. Cost control | The cap is context `dailyCap` (values: `DEPLOYER.md`, "The file, filled"). The org-wide decision is ADR-0005. The Spend stop is the item `spend-stop` in SystemStateTable, read with `GetItem` ([D-138](../decision-log.md#d-138)). The profile tag is `project=rag-system` (ADR-0018). Alarms: `CapReachedAlarm`, `BudgetWatcherUnrecognisedAlarm`, `BudgetWatcherErrorsAlarm`. The notices are in `infra/constructs/cost-control-construct.ts`. |
