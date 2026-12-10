@@ -11,7 +11,7 @@
 > 5. A sync email arrived ("RAG sync: import failed" or "index failed")? Find its `error` in [Sync failure emails](#sync-failure-emails).
 > 6. A user reports an error title or status? Find it in the [error overview](system/failure-modes.md#error-overview).
 
-> **Console names.** The AWS console shows the CDK ids, not the plain names we use in prose. `ImportSourceMachine` is the ImportSource
+> **Console names.** The AWS console names contain the CDK ids plus generated parts, not the plain names we use in prose. `ImportSourceMachine` is the ImportSource
 > state machine and `IndexSourceMachine` is IndexSource. `GitLabImportFn` and `ConfluenceImportFn`
 > are the importer Lambdas, and `IndexSourceFinaliseFn` is the FinaliseResult Lambda.
 
@@ -199,7 +199,7 @@ Step 14 of `docs/deploy-dev-from-a-laptop.md`.
 ## Content pause (blocks every answer)
 
 The Content pause is separate from the Spend stop, and we use it to block every answer while an urgent removal is pending.
-It is the only control that blocks answering. A missing, partial or old last complete sync does not block answering.
+Within the freshness check, only the Content pause blocks answering. A missing, partial or old last complete sync does not block answering.
 Instead, the answer carries `index: { updatedAt, stale, partial }`, and the user interface warns the reader.
 
 - The pause does not retract answers that were already delivered.
@@ -238,7 +238,7 @@ stateDiagram-v2
   and sends 1 email. See [Sync failure emails](#sync-failure-emails).
 - **A project or space cannot be listed at all.** Examples are a 404, a 403, or a revoked token for 1 project.
   The project or space is marked unreadable and keeps every document. The run completes, and the last complete sync advances with
-  `partial: true`. Its old text keeps answering with `stale: false`. Only
+  `partial: true`. When every project or space of the source is unreadable, the run instead fails with `ListingUnavailable` and the last complete sync does not advance. Its old text keeps answering with `stale: false`. Only
   `index.partial` and `StaleProjects-<source>` show the problem.
 - **A document is held back.** A document is held back when it is not UTF-8 text, when its metadata file is over the size cap, or when it failed to read in 3 runs.
   The run completes, and the last complete sync advances with `partial: true`. Retrieval drops that document (see the table above).
@@ -272,7 +272,7 @@ JSON file next to each document that holds its metadata.
 | **A project or space cannot be listed:** private, archived or unreadable to the token | **No:** it is marked unreadable and keeps its text, and answers look normal. | `GitLabImportStaleProjectAlarm` (`StaleProjects-<source>`), `index.partial` | The procedure below |
 | **A removal marker deleted the S3 object** | **Not yet:** the vectors stay until a Knowledge Base ingestion job ends `COMPLETE`. | The job status | Confirm `COMPLETE`. The next scheduled run starts a new job even when the source has not changed. |
 
-The cleanup Lambda writes 3 kinds of log lines, and each one has a fixed meaning:
+The cleanup Lambda writes 2 log lines and stops on 1 error, and each one has a fixed meaning:
 
 - `<source> cleanup deferred scope <scope>`: another call holds the live owner mark of the scope. Cleanup skips it and the run ends with
   `CleanupDeferred` (see [Sync failure emails](#sync-failure-emails)). The next scheduled import cleans it.
@@ -422,8 +422,8 @@ In that mode, the query Lambda accepts only requests whose `x-rag-shared-secret`
 The quick-check script, the live evaluation and the opt-in scheduled evaluation send no header, so they get
 403 in this mode.
 
-**Rotation.** Each Lambda execution environment reads the secret once, when it starts cold, and
-keeps that value until the environment is recycled. After `put-secret-value`, the warm environments
+**Rotation.** Each Lambda execution environment reads the secret on the first request that needs it, and
+keeps the first successful read (a failed read is not kept, so the next request tries again) until the environment is recycled. After `put-secret-value`, the warm environments
 (the ones that are already running) still accept only the old value, and new environments accept only
 the new value. Expect 403 errors until every warm environment has recycled and Backstage holds the
 new value. (Backstage is the developer portal that shows the chat.) AWS states no exact maximum life for a
@@ -561,7 +561,7 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
     - The alarm also has an OK action, so the recovery email arrives in the same channel.
     - If we investigate this alarm before any sync has completed, we investigate an alarm that works correctly.
 
-    Where it lives: the settings are `treatMissingData: BREACHING`, `FRESHNESS_ALARM_WINDOW_HOURS`, `HEALTHY_RUN_HOURS` and `indexWarnAfterHours` (`infra/config.ts`). The helper that sets the OK action is `opsAlarm`.
+    Where it lives: the settings are `treatMissingData: BREACHING` (`infra/constructs/index-source-construct.ts`), `FRESHNESS_ALARM_WINDOW_HOURS` and `HEALTHY_RUN_HOURS` (`infra/constructs/sync-timing.ts`) and `indexWarnAfterHours` (`contracts/query-settings.ts`). The helper that sets the OK action is `opsAlarm`.
 - The system writes an audit record for every `/query` request, including requests rejected at the
   API entry. The records go to the CloudWatch log group **`/rag/audit-retrieval`** and stay there for
   **30 days** (`RetentionDays.ONE_MONTH`). To link a user report to its record, we search by `traceId`.
@@ -659,7 +659,7 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   mode Q7.15). Many records with it after a deploy mean the field is still building.
 
 ## Weekly report: questions the corpus cannot answer
-The weekly report shows which questions the system refused because the corpus holds no answer. The RAG service owner (a role, not a person) runs it by hand every Monday in the CloudWatch console.
+The weekly report lists selected unanswered questions for investigation: questions the system refused with a first step of `no-evidence` or `non-answer-check`. The RAG service owner (a role, not a person) runs it by hand every Monday in the CloudWatch console.
 
 1. Open CloudWatch, Logs Insights, "Queries", and choose "RAG unanswered questions (run for 7 days)".
 2. Set the time range to the last 7 days. A saved query keeps no time range, so you must set it.
@@ -740,8 +740,8 @@ stateDiagram-v2
   FinaliseResult removes it after the Knowledge Base job ends, and a commit removes it in the same transaction as the
   last complete sync. As a result, no import writes to a source while its job reads it.
 - A takeover never passes through "Free", because the new run replaces the old owner with 1 conditional write (`acquireImport` in `source-lock.ts`).
-- Expiry is fixed and never renewed. An import expires 45,000 s from its start (12 h plus 30 min for the queue), and an index run expires 86,400 s from
-  the IndexSource start.
+- Expiry is fixed and never renewed. An import lock expires 45,000 s from the start of the execution (12 h plus 30 min for the queue), and an index lock expires 86,400 s from
+  the IndexSource start. The execution timeout of an import is 43,200 s.
 - A run that finds the record held **skips**. It ends in the state `Skipped`, writes nothing and sends no
   email. To see which run owns the record, read the `lock#<source>` item.
 - **A skipped source is normal while another run owns it**, for example during a long first import. It is
@@ -968,7 +968,7 @@ Where it lives: the folder is `sample-corpus/`, the files are `sample-corpus/**/
 | Bad `/query` behaviour | Redeploy `RagRetrievalStack` at the previous commit, or set `modelArn` (or another context value) back to its old value | The deployment time varies | Production uses reviewed GitLab CI; dev uses the laptop deploy guide. There is 1 engine and no engine switch to roll back to. |
 | Corpus and ingestion state | Fix the source, then start a sync again. Do not redeploy the previous revision. | The next sync | There is no one-step rollback for the Corpus. `RETAIN` on a table is not a backup. |
 
-- **API URL change.** No other endpoint exists to roll back to. When the API URL changes, we update `rag.apiBaseUrl` in the Backstage host config, as `frontend/packages/backstage-plugin-rag/README.md` describes.
+- **API URL change.** No old endpoint exists to roll back to. When the API URL changes, we update `rag.apiBaseUrl` in the Backstage host config, as `frontend/packages/backstage-plugin-rag/README.md` describes.
 - **Corpus and ingestion state.** The next sync brings the S3 objects and the sync state
   forward to the correct state. If we doubt the integrity of the corpus, we set the Content pause
   first (it blocks every answer, see above). Then we investigate, and answering stays closed until we resume it

@@ -68,8 +68,9 @@ The words this page uses for that shape:
   interface has 2 production implementations, and a fake never counts.
 
 **b. 1 wiring file.** Only 1 file names concrete implementations. It wires the query Lambda and returns the router,
-the audit log and the feedback object, plus the shared secret in mode `secret-header`. The same file declares the
-shape of that object. A second function builds the same object graph on fakes, so the whole query path runs with no AWS.
+the audit log and the feedback object, plus the trusted browser origins and, in mode `secret-header`, the shared secret.
+The same file declares the shape of that object. A second function builds a simplified router on fakes, without the
+conversation module and the Non-answer check, so the main query path runs with no AWS.
 
 The feedback email has no code in `src/`. An EventBridge Pipe reads the `FeedbackTable` stream.
 
@@ -110,7 +111,7 @@ Where it lives:
 | The 2 enforcement checks | ESLint `no-restricted-imports`, `tests/architecture/no-aws-in-core.architecture.test.ts` (AGENTS.md rule 3) |
 | Fakes | `src/implementations/fake/` |
 | Swappable rule | ADR-0012; the fake of `AnswerGeneration` is `FakeAnswerGeneration` |
-| Wiring file | `src/compose.ts`: `createProductionApp(env)` returns `{ router, auditLog, feedback }` (plus `sharedSecret` in mode `secret-header`) and declares `ProductionApp`; `createFakeRouter()` builds the fake graph |
+| Wiring file | `src/compose.ts`: `createProductionApp(env)` returns `{ router, auditLog, feedback, trustedOrigins }` (plus `sharedSecret` in mode `secret-header`) and declares `ProductionApp`; `createFakeRouter()` builds a simplified router on fakes |
 | Feedback Pipe | D-270 |
 | Error unions | every interface returns `Promise<Result<T, SomeError>>`; `src/core/errors/errors.ts`; HTTP mapping with `assertNever` in `src/modules/serving/handler.ts` (AGENTS.md rule 4) |
 | The 2 stacks | `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts` (the 5 values: `RetrievalStackProps`) |
@@ -161,11 +162,12 @@ The folders of `src/implementations/`:
 | `fake/`, `test-support/` | Test fakes and shared test helpers |
 | 3 shared files | `aws-client-config.ts` (region and retry budgets), `retrieval-error-map.ts` (maps each Bedrock and S3 Vectors SDK error to a `RetrievalError`), `request-deadline.ts` (makes the SDK clients obey the deadline) |
 
-A request reaches the code through 2 entry points. The Lambda export sends `/feedback` and `/query` to their
-handlers on the event's resource. The wiring file builds the application and reads the environment through one
+Requests enter through the `handler` export in `src/implementations/serving/entry.ts`. It sends `/feedback` and `/query`
+to their handlers on the event's resource. The other exports are application builders in the wiring file, and
+`createFakeRouter` is not a request entry. The wiring file builds the application and reads the environment through one
 settings reader. A missing required variable fails at cold start and names the variable.
 
-The application depends on 6 AWS SDK v3 packages and on no RAG framework, because none removes more code than it adds for a
+The query implementations use 6 AWS SDK v3 packages (the root `package.json` declares 12 for the whole repository), and the application depends on no RAG framework, because none removes more code than it adds for a
 1-call path. The implementations share 1 narrow client shape, which makes them mockable without a mocking library.
 
 Where it lives:
@@ -224,7 +226,7 @@ and `keepNames: true` keeps the error class names, which reach Step Functions.
 
 **Allowlists are bundled files.** Lambda environment variables hold 4 KB in total, and 960 GitLab project paths are about 47 KB.
 So the stack writes the allowlist into the package root as a JSON file, `allowed-projects.json` for GitLab or
-`allowed-spaces.json` for Confluence. The lists come from the CDK context. At cold start the Lambda reads the file, and a missing,
+`allowed-spaces.json` for Confluence. The lists come from the CDK context. On each invocation `runImport` reads the file, and a missing,
 empty or malformed file raises. The file is part of the asset hash, so a changed list redeploys the function.
 
 Where it lives:
@@ -236,7 +238,7 @@ Where it lives:
 | Planner | `plan.ts` |
 | Scope run | `scope-run.ts` (`runScope`, `BATCH_SIZE`) |
 | Scope worker | `scope-worker.ts`; result shapes in `contracts/sync-protocol.contract.json` |
-| State file | `state.ts` (types, strict parser, `stableJson` serialiser, `stateKey`) |
+| State file | `state.ts` (types, strict parser, `serializeState`, `stateKey`); `formats.ts` holds `stableJson`, which `serializeState` calls |
 | Adapters | `scope-adapter.ts` (`ScopeAdapter`), `gitlab-scope-adapter.ts`, `confluence-scope-adapter.ts`, `gitlab-content.ts`, `confluence-content.ts` |
 | Cleanup | `cleanup-by-prefix.ts` |
 | Metadata | `metadata.ts` (`serializeMetadata`, `parseEpoch`, `checkBudget`, `fit`) |
@@ -301,10 +303,12 @@ Where it lives:
 The frontend is its own workspace root, and 1 lock file covers both plugins.
 
 The first plugin is the chat widget, `RagChatWidget`, which is a global button and a drawer. It renders `<RagChat>` through a MUI v4
-theme bridge. The chat code has 4 parts:
+theme bridge. The chat code has 5 parts:
 
-- The client and the types are the TypeScript copy of the `/query` response v2 and `/feedback` contracts. `query()` and
-  `submitFeedback()` never reject. Failures come back as a discriminated `RagResult`.
+- The client (`client.ts`) makes the HTTP calls, validates the wire shape and converts every failure into a value. `query()` and
+  `submitFeedback()` never reject. `query()` returns a discriminated `RagResult`, and `submitFeedback()` returns a
+  `RagFeedbackResult`, which is `{ ok }`.
+- The types (`types.ts`) are the TypeScript copy of the `/query` response v2 and `/feedback` contracts.
 - The answer view-model builds the answer and error views, holds all the chat wording, and holds a remark plugin that links each
   `[n]` marker in the answer to source n.
 - The hooks run the query, the conversation and the feedback. The conversation hook keeps the turns and the session id in memory only.
@@ -390,8 +394,8 @@ The scope run keeps 5 rules:
   pages without bodies (REST v2) and fetches only pages whose version, title or `deprecated` label changed. The parent id is not a change token.
 - **Holding back documents that cannot be indexed.** The importer holds back a document with a body that is not UTF-8, or a metadata
   file that is malformed or over the budget (stage 4). A body has no size cap. The importer keeps any stored older version and marks
-  it `deprecated: true`, and 1 `RAG_INGEST_HELD_BACK` log line reports the document. The importer reads a held-back document again on every
-  import, and a document that fails to read in 3 runs is held back as `unread-3-runs`. A held-back document does not make the import
+  it `deprecated: true`, and 1 `RAG_INGEST_HELD_BACK` log line reports the document. Each import retries only the documents held back as `unread-3-runs`. Other held-back documents stay skipped while the source
+  version is unchanged. A document that fails to read in 3 runs is held back as `unread-3-runs`. A held-back document does not make the import
   incomplete, but it makes `partial` true.
 
 Next to each document body, the importer writes a **metadata file** at `<object-key>.metadata.json`. It holds the
@@ -576,11 +580,11 @@ The DynamoDB TTL deletes the item later. The conversation store reads and writes
 
 **The model is configuration.** `MODEL_ARN` is the ARN of the stack's tagged application inference profile, and the stack copies it from the
 `eu.` profile in context `modelArn`. Because of that copy, model spend carries `project=rag-system`. If `MODEL_ARN` is missing, the Lambda
-fails at cold start. The profile routes across EU Regions, so the role has a region-wildcarded foundation-model grant. The role also keeps
+fails at cold start. The profile routes across EU Regions, so the role has a foundation-model grant in each of the 6 Regions of `EU_INFERENCE_REGIONS`, with a wildcard on model names. The role also keeps
 `bedrock:GetInferenceProfile`, and whether Converse needs it is `[VERIFY]`. The AWS example policy grants inference with `bedrock:InvokeModel*`
 on the profile and the foundation models, and lists `GetInferenceProfile` with the profile-management actions ("Prerequisites for inference
 profiles", https://docs.aws.amazon.com/bedrock/latest/userguide/inference-profiles-prereq.html). Proof needs a dev deploy without the grant.
-The Non-answer check model defaults to the main model. Only `eu.` profiles pass the EU model check, and no code contains a model ID.
+The Non-answer check model defaults to the main model. `assertEuModelArn` rejects an inference-profile ARN whose geographic prefix is not `eu`, and it lets other ARN forms pass. The main and Non-answer check models come from context, and the one model ID in code is the default embedding model in the KB construct.
 
 **The input-output guardrail.** A guardrail is a Bedrock filter that checks text. The answer path sends a second guardrail inside the Converse
 call, and only the question is guard content, not the passages. The guardrail does 2 things:
@@ -645,7 +649,7 @@ Where it lives:
 
 ## 5. Runtime topology — what runs where
 
-Every compute unit is a Lambda function, a Step Functions state machine or a browser, and there is no container. This section lists every
+Every compute unit is a Lambda function, a Step Functions state machine, the Backstage backend plugin (it runs in the host's Node.js backend) or a browser, and there is no container. This section lists every
 runtime part, then tells the 2 stories end to end: 1 question, and 1 sync. The AWS picture of both paths
 is in [diagrams.md](diagrams.md).
 
@@ -798,7 +802,7 @@ Four terms carry the story:
 - An **index request** is the SQS message that ImportSource sends after a usable import. It has 5 keys: `source`,
   `importId`, `snapshotCapturedAt`, `importComplete` and `partial`.
 
-The CDK construct ids are `ImportSource` and `IndexSource`, so the AWS console shows the same names (D-266).
+The CDK construct ids are `ImportSource` and `IndexSource`, and each holds a child state machine with the id `Machine`. The physical names in the AWS console contain these ids plus generated parts, so search for `ImportSource` and `IndexSource` (D-266).
 The sync parts exist only when context `gitlabProjects` or `confluenceSpaces` is set (`infra/ingestion-stack.ts`).
 
 #### Step 1: the schedule starts 1 import per source
@@ -934,7 +938,7 @@ The limits below shape the design. [failure-modes.md](failure-modes.md) holds th
 
 - **The rate limit is shared by the concurrent imports of a source.** Each importer call paces at the source's calls a minute divided
   by the concurrency. The defaults are 200 calls a minute for GitLab and 300 for Confluence. More concurrency does not raise the
-  total rate, and it only overlaps the wait for each source response. Each source request retries 4 times within a 180 s budget per call.
+  total rate, and it only overlaps the wait for each source response. Each source call makes up to 4 attempts (1 attempt and up to 3 retries). The run's shared retry policy holds a 180 s wait budget, and a `Retry-After` wait uses the Lambda's remaining sleep budget.
 - **Concurrency is a cost cap.** The importer's reserved concurrency equals `sourceImport.<source>.concurrency`, with a default of 1
   and a maximum of 40.
 - **The allowlist size is limited.** The project list and the child results share the 256 KiB Step Functions state
@@ -971,7 +975,7 @@ are defined in 9 files, which group by what they watch:
 - Queues and freshness: the schedule DLQ, the request DLQ, the queue age and 1 freshness alarm per source.
 - The Knowledge Base: failed documents in an ingestion job.
 
-The alarm ids keep the words `Export` and `Ingest`, and a test checks that each alarm id has a RUNBOOK row.
+The importer alarm ids use the word `Import`, the index alarm ids use `Index`, and the Knowledge Base failure alarm keeps `Ingestion`. A test checks that each alarm id has a RUNBOOK row.
 
 Where it lives:
 
@@ -987,7 +991,7 @@ Where it lives:
 | Knowledge Base | `s3-vectors-kb-construct.ts` |
 | Alarm test | `tests/architecture/alarm-names.architecture.test.ts` |
 
-(All files are in `infra/constructs/`.)
+All alarm construct files above are in `infra/constructs/`.
 
 ## 6. Key architectural decisions and rationale
 
@@ -1002,11 +1006,11 @@ The 2 pictures show 1 search and 1 answer with no agent loop, and the consumers 
 [![The application: consumers, the knowledge-query API and its dependencies](../assets/slides/access-routes.png)](../assets/slides/access-routes.png)
 
 - **Index only employee-readable content.** Every importer is closed by default. With no configured projects or spaces, the Lambda
-  refuses at cold start, and the sync does not exist. The seed corpus loads only in dev, and only while `gitlabProjects` is empty.
+  refuses on each invocation, and the sync does not exist. The seed corpus loads only in dev, and only while `gitlabProjects` is empty.
   Production needs at least 1 configured source, and a config with none is refused. There is no document-level ACL and no
   `userContext` logic, by design.
 - **Missing configuration fails.** Missing configuration fails at cold start, and the code never guesses it. This is why
-  `MODEL_ARN` has no default. Every context parser validates and throws, and never coerces.
+  `MODEL_ARN` has no default. Every context parser rejects an invalid value and accepts only the documented conversions, such as a number or boolean given as a string.
 - **Cost scope.** The budgets filter on the `project` cost tag: [system map, Design choices](system-map.md#design-choices).
 
 Where it lives:
@@ -1040,15 +1044,15 @@ All interfaces live in `src/modules/interfaces/` and return `Result`:
 | `ConversationStore` | `recent(sessionId)`, `save(sessionId, turns)` | `DynamoConversationStore` |
 
 **Query Lambda settings.** The wiring file reads every setting through one reader, which lists each variable with its context key,
-parser and default. The construct writes them to the Lambda environment. There are 25 variables: 12 have their own context key,
-4 follow from other context, and 9 are fixed by the stack.
+parser and default. The construct writes them to the Lambda environment. There are 28 variables: 15 have their own context key,
+5 follow from other context, and 8 are fixed by the stack.
 
 | Kind | Settings | How to change |
 |---|---|---|
-| Context values | `DAILY_CAP` (`dailyCap`), `INDEX_WARN_AFTER_HOURS` (`indexWarnAfterHours`), `TRUSTED_ORIGINS` (`allowedOrigins`), `FRESHNESS_REQUIRED_SOURCES` (`gitlabProjects`, `confluenceSpaces`), `NUMBER_OF_RESULTS`, `RERANK_CANDIDATES`, `PASSAGES_TO_MODEL`, `SUPPRESS_DEPRECATED`, `MODEL_ARN`, `NON_ANSWER_CHECK_MODEL_ARN`, `NON_ANSWER_CHECK`, `GENERATION_TEMPERATURE`, `GENERATION_MAX_TOKENS`, `RERANKER_MODEL_ARN`, `GUARDRAIL_VERSION` (`groundingThreshold`), `IO_GUARDRAIL_VERSION` (`guardrailTier`), `API_PROTECTION` and its secret ARN (`apiProtection`) | A deploy with a context value |
-| Fixed by the stack | `SYSTEM_STATE_TABLE_NAME`, `FEEDBACK_TABLE_NAME`, `CONVERSATION_TABLE_NAME`, `GUARDRAIL_ID`, `IO_GUARDRAIL_ID`, `AUDIT_LOG_GROUP`, `AUDIT_LOG_STREAM`, `VECTOR_INDEX_ARN`, `EMBEDDING_MODEL_ARN` | A code change in `infra/` |
+| Context values | `DAILY_CAP` (`dailyCap`), `INDEX_WARN_AFTER_HOURS` (`indexWarnAfterHours`), `CONVERSATION_WINDOW_TURNS` (`conversationWindowTurns`), `TRUSTED_ORIGINS` (`allowedOrigins`), `FRESHNESS_REQUIRED_SOURCES` (`gitlabProjects`, `confluenceSpaces`), `NUMBER_OF_RESULTS`, `RERANK_CANDIDATES`, `PASSAGES_TO_MODEL`, `SUPPRESS_DEPRECATED`, `MODEL_ARN`, `NON_ANSWER_CHECK_MODEL_ARN`, `NON_ANSWER_CHECK`, `GENERATION_TEMPERATURE`, `GENERATION_MAX_TOKENS`, `RERANKER_MODEL_ARN`, `GUARDRAIL_VERSION` (`groundingThreshold`), `IO_GUARDRAIL_VERSION` (`guardrailTier`), `API_PROTECTION` and its secret ARN (`apiProtection`), `EMBEDDING_MODEL_ARN` (`embeddingModelArn`, or the default Titan model) | A deploy with a context value |
+| Fixed by the stack | `SYSTEM_STATE_TABLE_NAME`, `FEEDBACK_TABLE_NAME`, `CONVERSATION_TABLE_NAME`, `GUARDRAIL_ID`, `IO_GUARDRAIL_ID`, `AUDIT_LOG_GROUP`, `AUDIT_LOG_STREAM`, `VECTOR_INDEX_ARN` | A code change in `infra/` |
 
-The context `embeddingModelArn` sets the KB embedding model, not a Lambda variable, and it cannot change in place. An architecture test
+The context `embeddingModelArn` sets the KB embedding model, and the stack passes the ARN to the query Lambda as `EMBEDDING_MODEL_ARN`. Changing it replaces the resource, because the embedding model cannot change in place. An architecture test
 checks that the Lambda reads no variable that infrastructure cannot set.
 
 **CDK.** `IndexSource` takes 1 branch per source, with its name and data source id. `ImportSource` takes 1 entry per source. A source's
