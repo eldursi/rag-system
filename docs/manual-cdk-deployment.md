@@ -4,11 +4,11 @@
 > around those steps: the checks before access opens, the risks to manage, and the stop and
 > rollback rules for the Owner.
 
-A successful CloudFormation deploy does not release the system to Users. The Owner decides that after the checks below.
+A successful CloudFormation deploy is not a decision to release.
 
 ## Checks before access opens
 
-Before Users get access, prove each of these points and keep the proof (date, person, command output). A Content pause (the switch that blocks every answer) is one of the points:
+Before Users get access, prove each of these points and keep the proof (date, person, command output):
 
 - A browser origin that is not trusted causes no Question work and no feedback write.
 - A logged-out Backstage session is denied. A logged-in session reaches the Backstage backend.
@@ -52,7 +52,7 @@ The production job deploys with `--context env=prod`. It turns on 2 protections:
 Stop and investigate if any of these differ from the reviewed values. Do not continue. The values are the account
 and Region, the list of stacks, the model ARN, the origin, the source scope and the diff. To contain
 answering, use the Spend stop or the Content pause. Pause ingestion when you doubt the
-integrity of the corpus. Before any destructive action, roll back to the compatible
+integrity of the corpus. Before you consider any destructive action, roll back to the compatible
 configuration or endpoint.
 
 Do not destroy production resources to recreate them. `RETAIN` is not a backup. Test a re-index or a
