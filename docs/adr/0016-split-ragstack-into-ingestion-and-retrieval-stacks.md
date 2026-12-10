@@ -7,39 +7,38 @@
 
 ## Context
 
-A CDK stack is 1 unit of deployment: CloudFormation deploys, changes and removes its resources together.
+A CDK stack is 1 unit of deployment: CloudFormation deploys, changes and removes its resources together. Which resources share a stack therefore decides which changes travel together.
 
-The index changes often: importers run on a schedule and every run can change the corpus and the Knowledge Base. Serving questions must stay stable. In 1 stack, each change to the importers or the Knowledge Base deploys together with the API and the query Lambda, and removing one part removes the other with it.
+The index changes often, because the importers run on a schedule and every run can change the corpus and the Knowledge Base. Serving questions, on the other hand, must stay stable. If both lived in 1 stack, each change to the importers or the Knowledge Base would deploy together with the API and the query Lambda, and removing one part would remove the other with it.
 
-A sync also has a time limit to respect. An ingestion job (the Knowledge Base's run that indexes new or changed documents) can run longer than 5 minutes, and a Knowledge Base accepts 1 job at a time: parallel `StartIngestionJob` calls return `ConflictException`.
+A sync also has a time limit to respect. An ingestion job is the Knowledge Base's run that indexes new or changed documents, and it can run longer than 5 minutes. In addition, a Knowledge Base accepts 1 job at a time, so parallel `StartIngestionJob` calls return `ConflictException`.
 
 ## Decision
 
-`infra/app.ts` builds 2 stacks with a 1-way dependency, `RagRetrievalStack` → `RagIngestionStack`. The optional `RagDocsStack` needs `--context docsStack=true`.
+We build 2 stacks with a 1-way dependency from retrieval to ingestion. The optional docs stack is built only when the CDK context asks for it.
 
-**`RagIngestionStack` builds the index** (`infra/ingestion-stack.ts`):
+The ingestion stack builds the index. It holds:
 
-- the corpus bucket and the `OpsAlerts` topic;
-- SystemStateTable (CDK id `FreshnessTable`): ownership, freshness, the 2 latches and the counters (ADR-0024);
-- the S3 vector bucket and index, and 1 classic Knowledge Base with 1 data source per indexed prefix
-  (`gitlab/`, `confluence/`; ADR-0017, ADR-0021);
+- the corpus bucket and the topic that carries operational alerts;
+- the system state table, which stores ownership, freshness, the 2 latches and the counters;
+- the S3 vector bucket and index, and 1 classic Knowledge Base with 1 data source per indexed prefix, `gitlab/` and `confluence/`;
 - the GitLab and Confluence importers and their token secrets;
-- 2 Standard Step Functions state machines: ImportSource (1 execution per source on a schedule, 03:00 and 12:00 UTC) and IndexSource
-  (1 run per index request from SQS; the Knowledge Base runs 1 job at a time). See ADR-0022.
+- 2 Standard Step Functions state machines.
 
-**`RagRetrievalStack` serves questions** (`infra/retrieval-stack.ts`):
+The first state machine imports a source. It runs 1 execution per source on a schedule, at 03:00 and 12:00 UTC. The second state machine indexes a source. It runs once for each index request from SQS, and the Knowledge Base runs 1 job at a time.
 
-- the REST API (no resource policy, ADR-0019) and the query Lambda with its guardrails;
+The retrieval stack serves questions. It holds:
+
+- the REST API, which has no resource policy, and the query Lambda with its guardrails;
 - the conversation table, the feedback table and the audit log group;
-- the budgets, the Budget watcher (ADR-0007) and the thumbs-down email: an EventBridge Pipe from the feedback
-  table stream to `OpsAlerts` ([D-270](../decision-log.md#d-270));
+- the budgets, the Budget watcher and the thumbs-down email, which an EventBridge Pipe sends from the feedback table stream to the alerts topic;
 - the observability alarms.
 
-It reads the ingestion stack's identifiers (tables, source list, topic, vector index ARN, embedding model ARN) across stacks. The Knowledge Base id is not passed (D-254).
+The retrieval stack reads the ingestion stack's identifiers across stacks: the tables, the source list, the topic, the vector index ARN and the embedding model ARN. It does not receive the Knowledge Base id.
 
-**Table rule.** SystemStateTable lives in the ingestion stack. The retrieval stack reads its name and ARN across stacks. The query Lambda and the Budget watcher each get only their own keys (ADR-0024). The thumbs-down email Pipe reads no key there.
+The system state table lives in the ingestion stack, and the retrieval stack reads its name and ARN. The query Lambda and the Budget watcher each get only their own keys. The thumbs-down email Pipe reads no key there.
 
-**Sync rule.** The workflows are Standard, not Express: Express stops after 5 minutes, and an ingestion job can run longer. Ingestion jobs never run in parallel on 1 Knowledge Base.
+The sync workflows are Standard, not Express. Express stops after 5 minutes, and an ingestion job can run longer. Ingestion jobs never run in parallel on 1 Knowledge Base.
 
 We considered putting the Knowledge Base in the retrieval stack. We did not choose it because ingestion would then depend on serving. We considered a third data stack. We did not choose it because it is not needed yet. We considered a single stack. We did not choose it because it ties the deployment of the index to the deployment of serving.
 
@@ -50,3 +49,20 @@ We considered putting the Knowledge Base in the retrieval stack. We did not choo
 - The retrieval stack reads identifiers across stacks, so a change to an exported identifier in ingestion affects retrieval.
 - Standard workflows have no 5-minute limit, so a long ingestion job completes.
 - We revisit this decision if a third data stack becomes necessary.
+
+### Where it lives
+
+| What | Where |
+| --- | --- |
+| Stack wiring | `infra/app.ts`: `RagIngestionStack`, `RagRetrievalStack`; dependency `RagRetrievalStack` → `RagIngestionStack` |
+| Docs stack switch | `RagDocsStack` needs `--context docsStack=true` |
+| Ingestion stack | `infra/ingestion-stack.ts` |
+| Retrieval stack | `infra/retrieval-stack.ts` |
+| Alerts topic | `OpsAlerts` |
+| System state table | SystemStateTable (CDK id `FreshnessTable`), ADR-0024 |
+| Data sources per prefix | ADR-0017, ADR-0021 |
+| State machines | ImportSource, IndexSource; ADR-0022 |
+| API without resource policy | ADR-0019 |
+| Budget watcher | ADR-0007 |
+| Thumbs-down email Pipe | [D-270](../decision-log.md#d-270) |
+| Knowledge Base id is not passed | D-254 |

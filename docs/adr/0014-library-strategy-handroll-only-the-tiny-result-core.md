@@ -7,23 +7,23 @@
 
 ## Context
 
-Every library adds a dependency to review, update and secure. A library earns that cost only when it replaces more code than it brings in, or when it does work the platform already does.
+Every library adds a dependency that we must review, update and secure, so a library earns that cost only when it replaces more code than it brings in, or when it does work the platform already does.
 
-The system has 2 places where this choice matters. The first is error handling. `Result` is a type that holds either a value or an error, and the error unions are sets of named error shapes. Both live in `src/core/result/result.ts` and `src/core/errors/errors.ts`. A functional library such as `neverthrow` or `fp-ts` offers the same idea, but it brings its own idioms and saves less code than it costs.
+This choice matters in 2 places in our system. The first is error handling. `Result` is a type that holds either a value or an error, and the error unions are sets of named error shapes, and we keep both in the core of the code. A functional library such as `neverthrow` or `fp-ts` offers the same idea. However, it brings its own idioms, and it saves less code than it costs.
 
-The second is orchestration. An agent framework such as LangChain manages loops and tool calls. The answer path here is a fixed sequence with no loop: retrieve, an optional rerank, then 1 model call. Ingestion is a deterministic Step Functions workflow (ADR-0016), which is an AWS service that runs a fixed series of steps. A framework would add packages and remove no code.
+The second place is orchestration. An agent framework such as LangChain manages loops and tool calls, but our answer path is a fixed sequence with no loop: retrieve, an optional rerank, then 1 model call. Ingestion is a deterministic workflow on Step Functions, which is an AWS service that runs a fixed series of steps. Therefore a framework would add packages and remove no code.
 
 ## Decision
 
-Add a library or framework when it removes more code than it adds, or when it does work the platform already does. Ask the owner first (AGENTS.md rule 11). The test applies to every library the same way, and no framework is banned by name ([D-151](../decision-log.md#d-151)).
+We add a library or framework when it removes more code than it adds, or when it does work the platform already does, and we ask the owner first. The test applies to every library in the same way, and we ban no framework by name.
 
-Only `Result` and the error unions in `src/core` are hand-written (`src/core/result/result.ts`).
+We hand-write only `Result` and the error unions in the core.
 
-The standard tools are `aws-cdk-lib` and `constructs` for infrastructure, TypeScript, ESLint, Vitest, `tsx` (runs `infra/app.ts` with no build step) and pnpm. Ingestion calls AWS through the AWS SDK for JavaScript v3 clients, because it runs on Node.js ([ADR-0025](0025-ingestion-runs-on-nodejs.md)).
+The standard tools are `aws-cdk-lib` and `constructs` for infrastructure, TypeScript, ESLint, Vitest, `tsx` and pnpm. `tsx` runs the CDK app with no build step. Ingestion calls AWS through the AWS SDK for JavaScript v3 clients, because it runs on Node.js.
 
-Adapters can import AWS SDKs freely. `src/core` and `src/modules` stay light on dependencies (AGENTS.md rule 3).
+Adapters can import AWS SDKs freely. The core and the modules stay light on dependencies.
 
-This decision does not set the model or the answer flow. The answer path has no loop. If a future ADR adds an agentic loop, Strands is the pre-approved framework (D-142).
+This decision does not set the model or the answer flow. The answer path has no loop. If a future ADR adds an agentic loop, Strands is the pre-approved framework.
 
 We considered a functional library (`neverthrow`, `fp-ts`). We did not choose it because it adds a dependency and its own idioms to save less code than it costs.
 
@@ -31,7 +31,22 @@ We considered LangChain. We did not choose it because the answer path is a fixed
 
 ## Consequences
 
-- `Result` and the error unions are the only hand-written core abstractions. The team maintains them.
-- Each new dependency needs the owner's approval and must pass the same test.
-- Agent frameworks stay out of the answer path while it has no loop.
-- We revisit this decision if a future ADR reopens an agentic loop, or if a library would remove more code than it adds.
+`Result` and the error unions are the only hand-written core abstractions, and the team maintains them.
+
+Each new dependency needs the owner's approval and must pass the same test. Agent frameworks stay out of the answer path while it has no loop.
+
+We revisit this decision if a future ADR reopens an agentic loop, or if a library would remove more code than it adds.
+
+### Where it lives
+
+| What | Where |
+| --- | --- |
+| `Result` type | `src/core/result/result.ts` |
+| Error unions | `src/core/errors/errors.ts` |
+| Ask the owner before adding a library | AGENTS.md rule 11 |
+| `src/core` and `src/modules` stay light on dependencies | AGENTS.md rule 3 |
+| No framework is banned by name | [D-151](../decision-log.md#d-151) |
+| Strands is pre-approved if an agentic loop is added | D-142 |
+| Ingestion workflow on Step Functions | [ADR-0016](0016-split-ragstack-into-ingestion-and-retrieval-stacks.md) |
+| `tsx` runs `infra/app.ts` | `infra/app.ts` |
+| Ingestion runs on Node.js | [ADR-0025](0025-ingestion-runs-on-nodejs.md) |

@@ -7,13 +7,11 @@
 
 ## Context
 
-The system answers questions from a corpus of GitLab Markdown and Confluence pages. Everyone with access to Backstage, the portal that hosts the chat, can read what is indexed.
+We answer questions from a corpus of GitLab Markdown and Confluence pages, and everyone with access to Backstage, the portal that hosts the chat, can read what is indexed.
 
-Source systems restrict content. A Confluence space, a GitLab project or an S3 prefix can be readable by a single team. If such content enters the corpus, any employee can read it through an answer, because retrieval does not know who asks.
+Source systems restrict content, so a Confluence space, a GitLab project or an S3 prefix can be readable by a single team. If such content enters the corpus, any employee can read it through an answer, because retrieval does not know who asks. Access control per document would need identity-aware retrieval, which means copying source permissions, filtering documents by user and splitting retrieval by team. We do not have these.
 
-Building access control per document needs identity-aware retrieval: copying source permissions, filtering documents by user and splitting retrieval by team. The system does not have these.
-
-An exporter indexes every page its service account can read in the configured scope. The account therefore decides what enters the corpus.
+An exporter indexes every page that its service account can read in the configured scope. The service account therefore decides what enters the corpus.
 
 ## Decision
 
@@ -22,17 +20,17 @@ Every indexed document must be readable by all employees, on purpose. A restrict
 1. its owner makes it readable by all employees at the source, before ingestion; or
 2. we leave it out of ingestion.
 
-The corpus holds the employee-readable GitLab projects (`gitlabProjects`) and Confluence spaces (`confluenceSpaces`) that are configured for import. No written approval per project or space is needed.
+The corpus holds the employee-readable GitLab projects and Confluence spaces that are configured for import. No written approval per project or space is needed.
 
-The service account of each source has the read rights of an ordinary employee, and no more. This rule is the only control on what enters the corpus. The source owner confirms it in writing before we enable the source. How often an owner must confirm it again is an open owner decision (`docs/system/data-flow-inventory.md`, ticket 33).
+The service account of each source has the read rights of an ordinary employee, and no more. This rule is the only control on what enters the corpus. The source owner confirms it in writing before we enable the source. How often an owner must confirm it again is an open owner decision.
 
-The system does not copy source permissions, does not filter documents by user (`userContext`) and does not split retrieval by team. Jira is out of scope.
+We do not copy source permissions, we do not filter documents by user and we do not split retrieval by team. Jira is out of scope.
 
-This rule is about the corpus, not the network. In `apiProtection` mode `none`, anyone who learns the URL can read the corpus (ADR-0019). Mode `secret-header` (ADR-0020) keeps out callers who know only the URL. It is a shared secret, not access per user, so the corpus rule applies in both modes.
+This rule is about the corpus, not the network. When the API runs without protection, anyone who learns the URL can read the corpus. The shared-secret mode keeps out callers who know only the URL, but it is a shared secret and not access per user. The corpus rule therefore applies in both modes.
 
-Corpus authors can steer answers. A person who can edit an indexed page can plant text on it, such as instructions or a phishing link. The system repeats it with a citation, and the grounding check passes it, because grounding checks faithfulness to the corpus, not truth. The controls are the service-account rule, the edit controls of each source and the input-output guardrail (ADR-0008).
+Corpus authors can also steer answers. A person who can edit an indexed page can plant text on it, such as instructions or a phishing link. The system repeats that text with a citation, and the grounding check passes it, because grounding checks faithfulness to the corpus and not truth. Three controls limit this: the service-account rule, the edit controls of each source and the input-output guardrail.
 
-We considered a code check of GitLab project `visibility`. We did not build it (D-105).
+We considered a code check of the GitLab project visibility. We did not build it.
 
 ## Consequences
 
@@ -40,3 +38,15 @@ We considered a code check of GitLab project `visibility`. We did not build it (
 - Anyone who can edit an indexed page can influence answers, and the system cannot detect it.
 - Correctness of the corpus depends on the service-account rights, which no code checks.
 - We revisit this decision if the owner wants restricted content in the corpus.
+
+### Where it lives
+
+| What | Where |
+| --- | --- |
+| Configured GitLab projects and Confluence spaces | `gitlabProjects`, `confluenceSpaces` |
+| Open owner decision on how often the source owner confirms again | `docs/system/data-flow-inventory.md`, ticket 33 |
+| API without protection (anyone with the URL can read the corpus) | `apiProtection` mode `none`, ADR-0019 |
+| Shared-secret mode | `apiProtection` mode `secret-header`, ADR-0020 |
+| Input-output guardrail | ADR-0008 |
+| GitLab project `visibility` check, not built | D-105 |
+| Per-user filtering that does not exist | `userContext` |

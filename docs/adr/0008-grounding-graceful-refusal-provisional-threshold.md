@@ -7,105 +7,95 @@
 
 ## Context
 
-The system answers questions from internal documents. A model can write a confident answer that the retrieved
-passages do not support. For an internal tool, an honest refusal costs less than a confident wrong answer.
+The system answers questions from internal documents. A model can write a confident answer that the retrieved passages do not support, and for an internal tool an honest refusal costs less than a confident wrong answer. We therefore check every answer against its evidence before the user sees it.
 
-Bedrock offers a contextual grounding check through `ApplyGuardrail`. It scores an answer against 3 inputs: the
-source (the evidence), the query and the answer. Without the query, Bedrock rejects the call.
+Bedrock offers a contextual grounding check through `ApplyGuardrail`. It scores an answer against 3 inputs, which are the source (the evidence), the query and the answer, and Bedrock rejects the call when the query is missing.
 
-2 cases show that the grounding check alone is not enough:
+The grounding check alone is not enough, and 2 cases show why:
 
-- A faithful non-answer, such as "I couldn't find this in the docs", does not contradict the evidence, so grounding
-  passes it.
-- A follow-up answer with a small reasoning step, such as "1 week" said as "7 days", scored 0.11 on the Classic
-  tier in a dev test, and the Classic tier refuses it. On dev, the Standard tier passed these answers and still blocked every wrong or invented
-  claim (11 cases, in `docs/research/grounding-standard-tier-2026-12-04.md`). AWS states that Classic "does not
-  support conversational use cases".
+- A faithful non-answer, such as "I couldn't find this in the docs", does not contradict the evidence, so grounding passes it.
+- A follow-up answer with a small reasoning step, such as "1 week" said as "7 days", scored 0.11 on the Classic tier in a dev test, and the Classic tier refuses it. AWS states that Classic "does not support conversational use cases". On dev, the Standard tier passed these answers and still blocked every wrong or invented claim, in 11 cases.
 
-Nobody has calibrated the threshold. Calibration needs the owner's golden set and pass marks (D-213, ticket 88).
+Nobody has calibrated the threshold yet, because calibration needs the owner's golden set and pass marks.
 
 ## Decision
 
-**1 grounding gate.** Every answer path ends in `AnswerPolicy.finalise`, the only grounding check (D-49). It
-calls `ApplyGuardrail` with a contextual-grounding policy and all 3 inputs. The adapter
-(`src/implementations/bedrock/guardrails-grounding.ts`) clamps the inputs to the eu-west-1 limits: query 1,000
-characters, source 50,000, answer 5,000. The grounding source of a follow-up holds the passages the answer cites,
-including passages that earlier answered turns of the same conversation cited and that the prompt carried again.
-The gate grounds and resolves exactly the cited passages. The 50,000-character limit has an accepted risk (D-289).
+We run 1 grounding gate for every answer, and a refusal is a normal reply. The gate, the refusal, the threshold, the tier, the non-answer check and the input-output guardrail are described in turn.
 
-**A graceful refusal, not a block page.** A failed check returns `refused: true` with the standard refusal text
-(`REFUSAL_TEXT`). The audit record keeps the trace event of each block, so we can tune the threshold.
+**1 grounding gate.** Every answer path ends in `AnswerPolicy.finalise`, and this is the only grounding check. It calls `ApplyGuardrail` with a contextual-grounding policy and all 3 inputs. Because eu-west-1 limits the size of each input, the adapter clamps the query to 1,000 characters, the source to 50,000 and the answer to 5,000. For a follow-up question, the grounding source holds the passages the answer cites, including passages that earlier answered turns of the same conversation cited and that the prompt carried again. The gate grounds and resolves exactly the cited passages. The 50,000-character limit carries an accepted risk.
 
-**The threshold is provisional.** The code default is 0.7 (the `groundingThreshold` row,
-`contracts/query-settings.ts`; context `groundingThreshold`, which production must set). Dev runs 0.6 through `--context groundingThreshold=0.6`; production runs 0.6 (D-292, D-293): we chose it without company evaluation scores. `deployment/production.json` sets 0.6.
-On the Standard tier the scores seen are 1 (correct), 0 (wrong facts) and 0.6 (a hedged 2-step inference). AWS
-blocks below the threshold, so 0.6 passes the hedged inference and every wrong fact still blocks.
+**A graceful refusal, not a block page.** When the check fails, the reply has `refused: true` and the standard refusal text. The audit record keeps the trace event of each block, so we can tune the threshold from real cases.
 
-**The Standard tier.** The grounding guardrail runs on the Standard tier through the EU cross-Region guardrail
-profile `eu.guardrail.v1:0`, with 1 filter, GROUNDING. RELEVANCE waits for its own test. Grounding inputs
-(question, answer, cited passages) can be processed in eu-central-1, eu-west-1, eu-west-3 or eu-north-1, so the
-EU-only rule holds. Context `guardrailTier` (`classic` by default, or `standard`) sets the tier of the
-input-output guardrail only.
+**The threshold is provisional.** Production must set the threshold in its deployment settings, because the code default of 0.7 is not a calibrated value. Dev runs 0.6, and production also runs 0.6. We chose 0.6 without company evaluation scores. On the Standard tier the scores we have seen are 1 for a correct answer, 0 for wrong facts and 0.6 for a hedged 2-step inference. AWS blocks below the threshold, so 0.6 passes the hedged inference and every wrong fact still blocks.
 
-CloudFormation's `AWS::Bedrock::Guardrail` has no grounding tier property. So an `AwsCustomResource`
-(`GroundingGuardrail`, `infra/constructs/query-guardrails.ts`) creates, updates and deletes the grounding
-guardrail `rag-grounding-guardrail`. It is the only writer of that guardrail, and it sends the full policy,
-`tierConfig` included, on create and on every update: AWS says an update without it resets the tier to Classic.
-It installs the latest SDK, because the runtime SDK can drop the new field. The published version is a native
-`AWS::Bedrock::GuardrailVersion`. The guardrail must move to a native resource when CloudFormation has the property.
+**The Standard tier.** The grounding guardrail runs on the Standard tier through the EU cross-Region guardrail profile `eu.guardrail.v1:0`, with 1 filter, GROUNDING. RELEVANCE waits for its own test. The grounding inputs (question, answer and cited passages) can be processed in eu-central-1, eu-west-1, eu-west-3 or eu-north-1, so the EU-only rule holds. The tier setting applies to the input-output guardrail only, and its value is `classic` by default or `standard`.
 
-**The non-answer check.** After grounding passes, `BedrockNonAnswerCheck` asks a model for 1 word: ANSWERED or
-NO_ANSWER (Bedrock `Converse`).
+CloudFormation has no grounding tier property on its guardrail resource, `AWS::Bedrock::Guardrail`. In order to set the tier, a custom resource creates, updates and deletes the grounding guardrail `rag-grounding-guardrail`. It is the only writer of that guardrail. Because AWS resets the tier to Classic when an update omits it, the custom resource sends the full policy, `tierConfig` included, on create and on every update. It also installs the latest SDK, because the runtime SDK can drop the new field. The published version is a native `AWS::Bedrock::GuardrailVersion`. The guardrail must move to a native resource when CloudFormation has the property.
 
-- `AnswerPolicy` refuses only on an explicit NO_ANSWER. When unsure, the judge returns ANSWERED.
-- A NO_ANSWER turn counts as refused (`refused: true`, no citations) in the response, the audit record and the
-  evaluation, but the user reads the model's own reply, not `REFUSAL_TEXT` (D-294). A reply equal to
-  `GUARDRAIL_BLOCK_TEXT` becomes `REFUSAL_TEXT`, because the frontend finds a guardrail block by text. A grounding
-  refusal and an empty answer return `REFUSAL_TEXT`. The Conversation stores a refused turn with an empty answer
-  and no sources.
+**The non-answer check.** Grounding passes a faithful non-answer, so after grounding passes, a second step asks a model for 1 word, ANSWERED or NO_ANSWER, through the Bedrock `Converse` API.
+
+- The policy refuses only on an explicit NO_ANSWER. When the judge is unsure, it returns ANSWERED.
+- A NO_ANSWER turn counts as refused in the response, the audit record and the evaluation, with `refused: true` and no citations.
+- The user reads the model's own reply for a NO_ANSWER turn, not the standard refusal text.
+- A reply equal to the guardrail block text becomes the standard refusal text, because the frontend finds a guardrail block by text.
+- A grounding refusal and an empty answer return the standard refusal text.
+- The Conversation stores a refused turn with an empty answer and no sources.
 - The judge fails open: if it is down, the system returns the grounded answer.
-- Env `NON_ANSWER_CHECK=off` turns it off. Its model is context `nonAnswerCheckModelArn`, else `modelArn`.
+- The environment variable `NON_ANSWER_CHECK=off` turns the check off.
+- The judge model is the one in `nonAnswerCheckModelArn`, or `modelArn` when that is not set.
 
-**The input-output guardrail.** A second guardrail runs in the generation call. It has no grounding filter, so
-`AnswerPolicy` stays the only grounding check.
+**The input-output guardrail.** A second guardrail runs in the generation call. It has no grounding filter, so `AnswerPolicy` stays the only grounding check.
 
-- On the question: prompt attack HIGH; content filters `SEXUAL` and `HATE` HIGH, `VIOLENCE`, `INSULTS` and
-  `MISCONDUCT` MEDIUM. It has no topic policy.
-- On the answer: it masks 6 PII types: `ADDRESS`, `PASSWORD`, `AWS_ACCESS_KEY`, `AWS_SECRET_KEY`,
-  `CREDIT_DEBIT_CARD_NUMBER`, `UK_NATIONAL_INSURANCE_NUMBER`. Names, emails, phones and usernames stay visible.
-- A blocked question is a refusal with `GUARDRAIL_BLOCK_TEXT` ("I can't help with this request."). The audit trace
-  event is `guardrail-intervened/input`.
+- On the question, it blocks prompt attacks at HIGH.
+- On the question, content filters `SEXUAL` and `HATE` run at HIGH, and `VIOLENCE`, `INSULTS` and `MISCONDUCT` run at MEDIUM.
+- It has no topic policy.
+- On the answer, it masks 6 PII types: `ADDRESS`, `PASSWORD`, `AWS_ACCESS_KEY`, `AWS_SECRET_KEY`, `CREDIT_DEBIT_CARD_NUMBER` and `UK_NATIONAL_INSURANCE_NUMBER`.
+- Names, emails, phones and usernames stay visible.
+- A blocked question is a refusal with the guardrail block text, "I can't help with this request.", and the audit trace event is `guardrail-intervened/input`.
 
-**Version fingerprints.** A change to the threshold, a message or the profile cuts a new grounding
-`GuardrailVersion`. A change to the PII list, a filter strength or the tier cuts a new input-output
-`GuardrailVersion`. `tests/architecture/guardrail-version.architecture.test.ts` pins both. It imports
-`IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE` from `src/implementations/bedrock/converse-generation.ts` (D-195).
+**Version fingerprints.** A change to the threshold, a message or the profile cuts a new grounding `GuardrailVersion`. A change to the PII list, a filter strength or the tier cuts a new input-output `GuardrailVersion`. An architecture test pins both.
 
-**Freshness.** Only the operator pause stops answers: it returns 503. A stale, unknown or unreadable Source
-Watermark (the record of when a source last synced) does not refuse. Every answer and refusal carries
-`index: { updatedAt, stale, partial }`:
+**Freshness.** Only the operator pause stops answers, and it returns 503. A stale, unknown or unreadable Source Watermark, which is the record of when a source last synced, does not refuse. Every answer and refusal carries an `index` field with 3 values:
 
-- `updatedAt`: the oldest Source Watermark across the sources, or `null` if a source never synced.
-- `stale`: true when `updatedAt` is `null` or older than context `indexWarnAfterHours` (default 48).
-- `partial`: true when a source recorded items it could not update.
+- `updatedAt` is the oldest Source Watermark across the sources, or `null` if a source never synced.
+- `stale` is true when `updatedAt` is `null` or older than `indexWarnAfterHours` (default 48).
+- `partial` is true when a source recorded items it could not update.
 
-The stale-index rule is [D-75](../decision-log.md#d-75). The release rule (1 release, the MVP) is
-[D-213](../decision-log.md#d-213). The eval harness rules are in `eval/AGENTS.md`.
+We considered a minimum retrieval score as the answerability gate. We did not choose it because in-corpus and out-of-corpus top scores overlap on our corpus.
 
-We considered a minimum retrieval score as the answerability gate. We did not choose it because in-corpus and
-out-of-corpus top scores overlap on our corpus (D-24).
+We considered denied topics in the input-output guardrail. We did not choose them because a trial blocked fair questions.
 
-We considered denied topics in the input-output guardrail. We did not choose them because a trial blocked fair
-questions ([D-155](../decision-log.md#d-155)).
+### Where it lives
+
+| What | Where |
+| --- | --- |
+| The gate | `AnswerPolicy.finalise`; the only grounding check (D-49) |
+| Grounding adapter and input limits | `src/implementations/bedrock/guardrails-grounding.ts` |
+| 50,000-character source limit, accepted risk | D-289 |
+| Refusal text | `REFUSAL_TEXT` |
+| Guardrail block text | `GUARDRAIL_BLOCK_TEXT` |
+| Threshold | `groundingThreshold` row in `contracts/query-settings.ts`, context `groundingThreshold`, code default 0.7; dev `--context groundingThreshold=0.6`; production 0.6 in `deployment/production.json` (D-292, D-293) |
+| Standard tier evidence, 11 cases | `docs/research/grounding-standard-tier-2026-12-04.md` |
+| Tier setting | context `guardrailTier` |
+| Grounding guardrail custom resource | `AwsCustomResource` `GroundingGuardrail` in `infra/constructs/query-guardrails.ts` |
+| Non-answer check | `BedrockNonAnswerCheck`; reply text rules D-294 |
+| Fingerprint test | `tests/architecture/guardrail-version.architecture.test.ts`; imports `IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE` from `src/implementations/bedrock/converse-generation.ts` (D-195) |
+| Freshness field on every answer and refusal | `index: { updatedAt, stale, partial }` |
+| Stale-index rule | [D-75](../decision-log.md#d-75) |
+| Release rule, 1 release, the MVP | [D-213](../decision-log.md#d-213) |
+| Calibration needs owner golden set and pass marks | D-213, ticket 88 |
+| Eval harness rules | `eval/AGENTS.md` |
+| Retrieval score rejection | D-24 |
+| Denied topics trial | [D-155](../decision-log.md#d-155) |
 
 ## Consequences
 
-- **An honest refusal replaces a confident guess.** Some correct answers are refused when the score falls below
-  the threshold.
-- **The threshold has no calibrated value.** The values 0.7 and 0.6 stay provisional until the owner supplies the
-  golden set and pass marks.
-- **The non-answer check adds 1 model call per grounded answer** (none when `NON_ANSWER_CHECK=off`) and fails open,
-  so during an outage the system returns the grounded answer.
-- **The grounding guardrail has 1 writer, a custom resource.** Its policy must always carry `tierConfig`.
-- We revisit this decision when the company evaluation gives real scores, or when CloudFormation gets a grounding
-  tier property.
+An honest refusal replaces a confident guess, and as a result some correct answers are refused when the score falls below the threshold.
+
+The threshold has no calibrated value. The values 0.7 and 0.6 stay provisional until the owner supplies the golden set and pass marks.
+
+The non-answer check adds 1 model call per grounded answer, and none when `NON_ANSWER_CHECK=off`. Because it fails open, the system returns the grounded answer during an outage.
+
+The grounding guardrail has 1 writer, a custom resource, so its policy must always carry `tierConfig`.
+
+We revisit this decision when the company evaluation gives real scores, or when CloudFormation gets a grounding tier property.
