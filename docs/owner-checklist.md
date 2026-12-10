@@ -1,8 +1,8 @@
 # Owner checklist
 
-The open decisions and actions that only the Owner can take.
-Fill the **Decided on** and **Decision** columns. When a row is settled, record it in
-`docs/decision-log.md` and delete the row. Renumber the rows after a delete.
+This page lists the open decisions and actions that only the Owner can take. In order to close a row, fill the
+**Decided on** and **Decision** columns. Then record the settled row in `docs/decision-log.md`, delete the row and
+renumber the rows after it.
 
 ## Find your work
 
@@ -60,7 +60,7 @@ Fill the **Decided on** and **Decision** columns. When a row is settled, record 
 
 ## 7. Live checks still open
 
-The code is tested, but these facts need a live deploy. Record the date, the command and its output.
+The code is tested, but these facts need a live deploy. Therefore we record the date, the command and its output for each one.
 
 | # | Check | What proves it | Checked on | Result |
 |---|---|---|---|---|

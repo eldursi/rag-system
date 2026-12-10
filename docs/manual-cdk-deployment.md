@@ -4,29 +4,39 @@
 > around those steps: the checks before access opens, the risks to manage, and the stop and
 > rollback rules for the Owner.
 
-A successful CloudFormation deploy is not a decision to release.
+A successful CloudFormation deploy proves that the infrastructure exists, so it is not a decision to release.
+The sections below describe what we check before Users get access, which risks we manage, and how we stop and roll back.
 
 ## Checks before access opens
 
-Before Users get access, prove each of these points and keep the proof (date, person, command output):
+Before Users get access, we prove each of these points and keep the proof: the date, the person and the command output.
 
 - A browser origin that is not trusted causes no Question work and no feedback write.
 - A logged-out Backstage session is denied. A logged-in session reaches the Backstage backend.
-- Backstage reaches the API. In mode `none` (the default, ADR-0019) direct access also works
-  ([what that means](system/system-map.md#read-this-first-access-and-status)). In mode `secret-header` (ADR-0020) a direct call gets 403.
+- Backstage reaches the API. In mode `none`, which is the default, direct access also works. In mode `secret-header`, a direct call gets 403.
 - A grounded answer has usable citations. A question that the documents cannot support gets a
   refusal. Feedback is recorded.
-- A Content pause blocks every answer with a 503 (`content/paused`). A stale or
-  missing last complete sync does not block: answers still return, marked `index.stale: true`.
+- A Content pause blocks every answer with a 503. A stale or missing last complete sync does not block:
+  answers still return, marked as stale.
   A verified removal plus an explicit resume lifts the pause.
-- A source sync handles a partial failure or an overlap safely. You also have proof for these
-  points: alert delivery, audit and log retention, feedback expiry, cost tag attribution, and a
-  manual restore and re-index drill.
+- A source sync handles a partial failure or an overlap safely.
+- You also have proof for alert delivery.
+- You also have proof for audit and log retention.
+- You also have proof for feedback expiry.
+- You also have proof for cost tag attribution.
+- You also have proof for a manual restore and re-index drill.
 
-For the Backstage host route, the sidebar, the Backstage backend and the authentication settings, use
-`frontend/packages/backstage-plugin-rag/README.md`.
+The Backstage host route, the sidebar, the Backstage backend and the authentication settings have their own guide.
+We also run the operational-readiness drill from the runbook.
 
-Also run the operational-readiness drill in [RUNBOOK.md](RUNBOOK.md).
+Where it lives:
+
+| What | Where |
+|---|---|
+| Pause response code and stale marker | `content/paused` (503), `index.stale: true` |
+| Modes `none` and `secret-header` | ADR-0019, ADR-0020; [what that means](system/system-map.md#read-this-first-access-and-status) |
+| Backstage plugin guide | `frontend/packages/backstage-plugin-rag/README.md` |
+| Readiness drill | [RUNBOOK.md](RUNBOOK.md) |
 
 ## Risks to manage
 
@@ -41,7 +51,8 @@ Also run the operational-readiness drill in [RUNBOOK.md](RUNBOOK.md).
 
 ## What `env=prod` protects
 
-The production job deploys with `--context env=prod`. It turns on 2 protections:
+A stack replacement or an accidental delete must not cost us the data. For that reason the production job deploys with
+`--context env=prod`, which turns on 2 protections:
 
 - **Termination protection** on the stacks, so an accidental `cdk destroy` fails.
 - **`RETAIN`** on every data store: the corpus bucket, SystemStateTable, the S3 Vectors bucket and
@@ -49,9 +60,11 @@ The production job deploys with `--context env=prod`. It turns on 2 protections:
 
 ## Stop conditions and rollback
 
+When something goes wrong, we contain it first and repair it second.
 Stop and investigate if any of these differ from the reviewed values. Do not continue. The values are the account
-and Region, the list of stacks, the model ARN, the origin, the source scope and the diff. To contain
-answering, use the Spend stop or the Content pause. Pause ingestion when you doubt the
+and Region, the list of stacks, the model ARN, the origin, the source scope and the diff.
+
+To contain answering, use the Spend stop or the Content pause. Pause ingestion when you doubt the
 integrity of the corpus. Before you consider any destructive action, roll back to the compatible
 configuration or endpoint.
 
@@ -60,18 +73,20 @@ manual restore before you depend on it.
 
 ## After a failed first production deploy (for the Deployer)
 
-CloudFormation rolls back the failed stack to `ROLLBACK_COMPLETE`. Production stacks keep some
-resources after a rollback (`RemovalPolicy.RETAIN` in `infra/`):
+A failed first deploy blocks the next attempt. CloudFormation rolls back the failed
+stack to `ROLLBACK_COMPLETE`, and production stacks keep some resources after a rollback (`RemovalPolicy.RETAIN` in `infra/`):
 
 | Stack | Resources kept in production |
 |---|---|
 | `RagIngestionStack` | `CorpusBucket`, `FreshnessTable` (SystemStateTable, ADR-0024), the S3 Vectors `VectorBucket` and `VectorIndex`, the Knowledge Base role, the Knowledge Base **`rag-s3v-kb`** and its data sources, `GitlabToken`, `ConfluenceToken` |
 | `RagRetrievalStack` | `FeedbackTable`, `ConversationTable` (it holds question text), the log group **`/rag/audit-retrieval`** |
 
-The 2 names in bold are fixed. A second deploy fails while they exist. All other names are
-generated, so a second deploy creates new ones beside the old ones. Before deletion, identify each retained
-resource and verify its contents. Stop and obtain the Owner's decision if it contains data or its contents
-are unknown. Confirm the backup and recovery plan before deleting any retained resource. To deploy again:
+The 2 names in bold are fixed, so a second deploy fails while they exist. All other names are
+generated, so a second deploy creates new ones beside the old ones.
+
+Before deletion, identify each retained resource and verify its contents. Stop and obtain the Owner's decision
+if it contains data or its contents are unknown. Confirm the backup and recovery plan before deleting any retained resource.
+To deploy again:
 
 1. Turn off termination protection on the failed stack, then delete it:
    `aws cloudformation update-termination-protection --no-enable-termination-protection --stack-name <failed stack> --region eu-west-1`,
@@ -82,6 +97,6 @@ are unknown. Confirm the backup and recovery plan before deleting any retained r
 ## Teardown
 
 Do not tear down production to recreate it. To delete it on purpose, first turn off termination
-protection. Then empty the S3 Vectors index (it deletes only when empty) and the `RETAIN`
+protection. Then empty the S3 Vectors index by hand, because it deletes only when empty, and empty the `RETAIN`
 buckets by hand. A dev account has neither protection: `pnpm exec cdk destroy RagRetrievalStack
 RagIngestionStack` removes it.

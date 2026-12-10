@@ -8,11 +8,11 @@
 >
 > Dated pages (live proofs, verification, research) are records. If one conflicts with this page, this page wins.
 
-> **API access: read before you deploy.** The default API mode is `none` (ADR-0019, accepted by the
-> owner). In mode `none` the API has no authentication: anyone who learns its URL can read every indexed
-> page. Backstage is the intended route, but it is not an enforced boundary. The option is
-> `secret-header` (ADR-0020): the API then accepts only requests that carry the shared secret that the
-> Backstage backend plugin sends. Owner question 1 in section 2 decides the mode.
+> **API access: read before you deploy.** The default API mode is `none`, which the owner has accepted.
+> In this mode the API has no authentication, so anyone who learns its URL can read every indexed page.
+> Backstage is the intended route, but it is not an enforced boundary. The alternative is `secret-header`:
+> the API then accepts only requests that carry the shared secret that the Backstage backend plugin sends.
+> Owner question 1 in section 2 decides the mode.
 
 You are the **deployer**. You configure and deploy. You do not change code. Ask the owner the
 questions in section 2 in 1 message, before anything else. Section 8 says when to stop and report.
@@ -21,14 +21,19 @@ questions in section 2 in 1 message, before anything else. Section 8 says when t
 
 ## 1. What you are deploying
 
-- Region: **eu-west-1** only.
-- The production deploy runs only in GitLab CI (the GitLab pipeline), never from a laptop.
-- You deploy exactly 2 stacks: `RagIngestionStack` and `RagRetrievalStack`. A stack is a group of AWS
-  resources that is created and updated together. The deploy job refuses any other list.
-- The REST API is `REGIONAL` and accepts TLS 1.2 or 1.3 only. A first deploy creates it that way. Read the API URL from the stack output `QueryApiEndpoint...` (section 5).
-- The answer path is Converse with hybrid search: it searches the vector index with keywords and vectors together. The index must
-  be in mode `ENHANCED`; a vector bucket created on or after 30 September 2026 starts in that mode. 1 custom resource, `TextSearchConfig`, turns on
-  the keyword search on the index. CloudFormation cannot set it yet, so the diff shows it and its Lambda function as additions.
+This section describes what the deploy creates and where it runs. We deploy to **eu-west-1** only, and the
+production deploy runs only in GitLab CI (the GitLab pipeline), never from a laptop.
+
+We deploy exactly 2 stacks, `RagIngestionStack` and `RagRetrievalStack`, and the deploy job refuses any
+other list. A stack is a group of AWS resources that is created and updated together. The REST API is
+`REGIONAL` and accepts TLS 1.2 or 1.3 only, because a first deploy creates it that way. Read the API URL
+from the stack output `QueryApiEndpoint...` (section 5).
+
+The answer path is Converse with hybrid search, which searches the vector index with keywords and
+vectors together. Therefore the index must be in mode `ENHANCED`; a vector bucket created on or after
+30 September 2026 starts in that mode. The keyword search on the index needs 1 custom resource,
+`TextSearchConfig`, because CloudFormation cannot set it yet. As a result, the diff shows that resource
+and its Lambda function as additions.
 
 ### Where the AWS commands run
 
@@ -46,8 +51,8 @@ Send this list to the owner in 1 message. Each answer fills the setting named in
 
 1. **API protection** (`apiProtection`). "Do you accept, in writing, that anyone who learns the API
    address can read every indexed page?"
-   - Written yes: use `none` (ADR-0019), the default.
-   - Anything else: use `secret-header` (ADR-0020). Then only the Backstage backend plugin can call
+   - Written yes: use `none`, the default.
+   - Anything else: use `secret-header`. Then only the Backstage backend plugin can call
      the API. It sends a shared secret in the header `x-rag-shared-secret` (section 4, step 9).
    - If the company protects its other APIs in another way (IAM, a private API, a login), stop
      and report (section 8). This repository has no third mode.
@@ -84,8 +89,9 @@ Send this list to the owner in 1 message. Each answer fills the setting named in
 
 Also tell the owner, in the same message, what comes after the deploy: once a sync has completed, you
 draft candidates from up to 30 pages and 5 page pairs, then send them to the owner to approve 1 by 1
-(section 5, check 8). The owner sets the pass marks after the first run. D-213 says scores block nothing;
-the current CI configuration can block review when supplied scores fail (section 5, check 8).
+(section 5, check 8). The owner sets the pass marks after the first run. The evaluation decision says
+that scores block nothing, but the current CI configuration can block review when supplied scores fail
+(section 5, check 8).
 
 Do not ask anything else. Every other value on this page follows from a rule.
 
@@ -150,7 +156,7 @@ Do each check below. Write down every value: section 3 uses them.
      With a classic token, skip this read: use `https://<site>.atlassian.net`.
    - Check: the person with AWS admin rights confirms that the token of each configured source exists.
    - **Employee-readable only.** List only GitLab projects and Confluence spaces that every employee can already
-     read. Everyone with access to Backstage can read what is indexed (ADR-0010, D-269).
+     read, because everyone with access to Backstage can read what is indexed.
    - Do not read, print or store a token yourself. The tokens go into AWS only after the deploy (section 4, step 9).
 
 6. **Management account and Cost Anomaly monitor.** An account can hold only 1 "AWS services" Cost
@@ -205,7 +211,7 @@ Do each check below. Write down every value: section 3 uses them.
      | `cloudformation:ListStackResources` | `arn:aws:cloudformation:eu-west-1:<ACCOUNT_ID>:stack/RagIngestionStack/*` | `deployment:review` | Finds the vector index. Without it, every review after the first deploy fails with `vector index mode is unreadable`. |
      | `s3vectors:GetIndex` | `arn:aws:s3vectors:eu-west-1:<ACCOUNT_ID>:bucket/*/index/*` | `deployment:review` | Reads the index mode. Without it, a review after the first deploy fails. |
      | `ce:ListCostAllocationTags` | `*` (Region us-east-1) | `deployment:review` | Reads the cost tag status. Without it, the cost-tag check only warns. |
-     | `cloudformation:ListStackResources` | `arn:aws:cloudformation:eu-west-1:<ACCOUNT_ID>:stack/RagRetrievalStack/*` | both | Finds the query Lambda for the grounding guardrail read-back (D-291). In the review job a failure only warns; in the deploy job it fails the job. |
+     | `cloudformation:ListStackResources` | `arn:aws:cloudformation:eu-west-1:<ACCOUNT_ID>:stack/RagRetrievalStack/*` | both | Finds the query Lambda for the grounding guardrail read-back. In the review job a failure only warns; in the deploy job it fails the job. |
      | `lambda:GetFunctionConfiguration` | `arn:aws:lambda:eu-west-1:<ACCOUNT_ID>:function:RagRetrievalStack-*` | both | Reads `GUARDRAIL_ID` and `GUARDRAIL_VERSION` of the query Lambda. |
      | `bedrock:GetGuardrail` | `arn:aws:bedrock:eu-west-1:<ACCOUNT_ID>:guardrail/*` | both | Reads the published grounding guardrail version and checks its tier. |
 
@@ -264,8 +270,8 @@ Replace each `<…>` by the rule below the block.
 - `expectedAccountId` and `<ACCOUNT_ID>`: owner answer 7, confirmed in section 2, check 1.
 - `modelArn`: the `eu.` profile ARN from section 2, check 3, or the company's tagged application
   inference profile ARN from the same item.
-- `dailyCap`: owner answer 5. `deployment/production.json` holds 125 (about 25 daily users × 5), with
-  `monthlyBudgetUsd` 263. The code default without a value is 40. If the user count changes, use daily users × 5.
+- `dailyCap`: owner answer 5. `deployment/production.json` holds 125, which is about 25 daily users × 5,
+  with `monthlyBudgetUsd` 263. The code default without a value is 40. If the user count changes, use daily users × 5.
 - `allowedOrigins`: always `[]`.
 - `gitlabProjects`: owner answer 2. Full project paths only.
 - `gitlabBaseUrl`: the root address of the GitLab that holds those projects. Take it from a
@@ -289,19 +295,22 @@ Replace each `<…>` by the rule below the block.
   | `dailyBudgetUsd` | `dailyCap` × 0.07, rounded up | The result is 20 or less (the default is 20) |
 - `organizationManagementAccount`, `anomalyMonitorArn`: add them only as section 2, check 6 says.
 - `conversationWindowTurns`: leave it out. The default is 6: a follow-up keeps and sends the latest 6 turns.
-  Set a value from 1 to 20 only if an Owner asks. A larger window costs more per follow-up question (D-273).
+  Set a value from 1 to 20 only if an Owner asks. A larger window costs more per follow-up question.
 - The 0.07 USD in the budget rule covers a follow-up with at most 3 earlier turns. With 6 turns, the worst case is
   0.098 USD a question. If every question is a long follow-up, the Spend stop can stop answers before the month
-  ends. The Owner accepted this risk (D-273). Do not change the rule.
+  ends. The Owner accepted this risk. Do not change the rule.
 - `syncSchedulesEnabled`: leave it out for the first deploy. Add `true` only after a manual sync with the real
   tokens completes (section 5, check 2). Until then the 2 sync schedules stay off.
-- `sourceImport`: leave it out unless an Owner gives other numbers. Per source (`gitlab`, `confluence`):
-  `requestsPerMinute` (default 200 and 300) and `concurrency` (default 1, at most 40). **`requestsPerMinute` must be at least
-  50 x `concurrency` for GitLab (2 requests per file: the file and its commit) and 25 x `concurrency` for Confluence (D-267).**
-  At the default rates, GitLab `concurrency` is at most 4 (200 a minute) and Confluence at most 12 (300 a minute). **Every default is provisional
-  and unmeasured:** no real-size run exists yet (spec 6). Example: `"sourceImport": {"gitlab": {"concurrency": 3}}`. Synth refuses a value
-  outside its limits, with an error that names the setting (for example `context sourceImport.gitlab.concurrency`). A higher `concurrency` raises the account minimum in section 2, check 8. See `deployment/README.md`.
-- The grounding guardrail always uses the Standard tier (D-291). `guardrailTier` controls only the input-output
+- `sourceImport`: leave it out unless an Owner gives other numbers. It holds 2 values per source (`gitlab`,
+  `confluence`): `requestsPerMinute` (default 200 and 300) and `concurrency` (default 1, at most 40).
+  **`requestsPerMinute` must be at least 50 x `concurrency` for GitLab, because each file takes 2 requests:
+  the file and its commit. For Confluence it must be at least 25 x `concurrency`.**
+  At the default rates, GitLab `concurrency` is at most 4 (200 a minute) and Confluence at most 12 (300 a minute).
+  **Every default is provisional and unmeasured:** no real-size run exists yet.
+  Example: `"sourceImport": {"gitlab": {"concurrency": 3}}`. Synth refuses a value outside its limits, with an
+  error that names the setting (for example `context sourceImport.gitlab.concurrency`).
+  A higher `concurrency` raises the account minimum in section 2, check 8. See `deployment/README.md`.
+- The grounding guardrail always uses the Standard tier. `guardrailTier` controls only the input-output
   guardrail. After the deploy, the job reads the published grounding version and fails if it is not Standard,
   READY and numbered, or if its filter or threshold differs from `groundingThreshold`.
 - Keep the other values as shown. Leave every other optional key out. Never set
@@ -339,6 +348,145 @@ flowchart TD
   D --> E["Steps 9 and 10: Deployer steps<br/>email, tokens, cost tag"]
   D -.->|"fails"| F["Step 8: read the first<br/>CREATE_FAILED event"]
 ```
+
+1. **Put this repository into the company GitLab.** Push this repository to the GitLab project from
+   owner answer 9. If the project does not exist, the owner creates it and gives you access. Make its
+   default branch protected. Set the CI/CD settings of section 2, check 7.
+   - Worked when: the pipeline of the pushed branch starts and shows the 5 validation jobs.
+
+2. **Commit the configuration.** Put the filled `deployment/production.json` on a new branch. Open a
+   merge request. The Owner reviews it and merges it to the protected branch.
+   - Worked when: the pipeline of your branch shows 5 green jobs.
+   - The 2 deploy jobs do not appear on this branch. That is on purpose.
+
+3. **Open the pipeline of the protected branch.** After the merge, GitLab runs the same 5 jobs on
+   the protected branch.
+   - Worked when: the 5 jobs are green, and the jobs `deployment:review` and `deployment:production`
+     show as manual. If they are missing, `DEPLOYMENT_ENABLED` is not set or not protected.
+   - A validation job fails: the pipeline is untested in a real GitLab. Stop and report.
+
+4. **Run `deployment:review`.** Click **Run** on it.
+   - Worked when: the job is green, the log shows the model Region check report and the diff, and the
+     job has the artifact `deployment-review.json`.
+   - The log also shows 1 line about the vector index mode. Before the first deploy it is a `WARN`
+     (`no index yet`). After it, it must be `PASS vector index mode is ENHANCED`. A `FAIL` stops the review: see section 6.
+
+5. **Read the diff.** Read the whole diff in the job log.
+   - Worked when: it names only `RagIngestionStack` and `RagRetrievalStack`, and every resource is
+     an addition. In a new account nothing is replaced or destroyed. If anything is, stop.
+
+6. **Get the approval.** Send the diff to the Owner (owner answer 8). Wait for a written "yes".
+   - The review artifact expires 1 day after the review job ran. Get the "yes" and run step 7
+     within that day. After that, run step 4 again and send the new diff.
+   - Worked when: you have that "yes" for this pipeline.
+
+7. **Run `deployment:production`.** A person that the `production` environment allows clicks
+   **Run**. If that person is you, click only after step 6. This click is the approval: CDK does not
+   ask again. The first deploy takes 15 to 30 minutes.
+   - Worked when: the job is green, and each command prints `CREATE_COMPLETE`:
+
+     ```bash
+     aws cloudformation describe-stacks --stack-name RagIngestionStack --region eu-west-1 --query "Stacks[0].StackStatus" --output text
+     aws cloudformation describe-stacks --stack-name RagRetrievalStack --region eu-west-1 --query "Stacks[0].StackStatus" --output text
+     ```
+
+8. **If the first deploy fails.** CloudFormation rolls back the stack that failed.
+   1. Read the cause. It is the oldest `CREATE_FAILED` event. The command lists events newest first, so `[-1]`
+      picks the oldest:
+
+      ```bash
+      aws cloudformation describe-stack-events --stack-name <failed stack> --region eu-west-1 \
+        --query "StackEvents[?ResourceStatus=='CREATE_FAILED'] | [-1].[LogicalResourceId,ResourceStatusReason]" --output text
+      ```
+
+      If it prints `None`, no resource failed. Read the reason on the stack itself:
+
+      ```bash
+      aws cloudformation describe-stacks --stack-name <failed stack> --region eu-west-1 \
+        --query "Stacks[0].[StackStatus,StackStatusReason]" --output text
+      ```
+
+   2. List the resources that stayed after the rollback:
+
+      ```bash
+      aws cloudformation describe-stack-events --stack-name <failed stack> --region eu-west-1 \
+        --query "StackEvents[?ResourceStatus=='DELETE_SKIPPED'].[LogicalResourceId,PhysicalResourceId]" --output text
+      ```
+
+   3. The failed stack now shows `ROLLBACK_COMPLETE`. It has termination protection, so the next deploy cannot
+      delete it. Stop and report (section 8) with all outputs. The person with AWS admin rights deletes the
+      failed stack and the resources it kept, for example the Knowledge Base `rag-s3v-kb` or the log group
+      `/rag/audit-retrieval`, by [docs/manual-cdk-deployment.md][manual-cdk], "After a failed first production
+      deploy". Do not touch a stack that shows `CREATE_COMPLETE`.
+   4. If section 6 names the cause, fix `deployment/production.json` as it says, then start again at step 2.
+      If the file does not change, start again at step 4.
+   5. If the other stack shows `CREATE_COMPLETE`, the review can refuse until the cost tag is Active. Then do
+      step 10 first. Activation can take up to 48 hours.
+
+9. **AWS admin rights only: confirm the email, fill the tokens and, in `secret-header` mode, the shared secret.**
+   - AWS sends a "Subscription Confirmation" email to `opsAlertEmail`. The person with AWS admin rights clicks the link.
+     Worked when this prints an ARN, not `PendingConfirmation`:
+     `aws sns list-subscriptions --region eu-west-1 --query "Subscriptions[?Endpoint=='<alert email>'].SubscriptionArn" --output text`
+   - CDK created both token secrets with a random placeholder value. The person with AWS admin rights replaces the
+     value of each configured source with the real token. The secret of an unused source stays a placeholder.
+   - The input is hidden. The token goes through a file that only the owner can read. It never
+     appears as a command argument.
+   - Run the block in `bash`. CloudShell uses `bash`. In `zsh`, the default shell on macOS, `read -p` fails
+     and no token is stored:
+
+     ```bash
+     GITLAB_SECRET=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack --region eu-west-1 \
+       --query "StackResources[?contains(LogicalResourceId,'GitlabToken')].PhysicalResourceId" --output text)
+     umask 077
+     read -rs -p 'GitLab token (input hidden): ' TOKEN && echo && \
+       (set -o noclobber; printf '{"token":"%s"}' "$TOKEN" > gl.json ) && unset TOKEN && \
+       aws secretsmanager put-secret-value --region eu-west-1 --secret-id "$GITLAB_SECRET" --secret-string file://gl.json && \
+     rm -P gl.json
+
+     CONF_SECRET=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack --region eu-west-1 \
+       --query "StackResources[?contains(LogicalResourceId,'ConfluenceToken')].PhysicalResourceId" --output text)
+     read -rs -p 'Confluence API token (input hidden): ' TOKEN && echo && \
+       (set -o noclobber; printf '{"email":"svc@you.co","token":"%s"}' "$TOKEN" > cf.json ) && unset TOKEN && \
+       aws secretsmanager put-secret-value --region eu-west-1 --secret-id "$CONF_SECRET" --secret-string file://cf.json && \
+     rm -P cf.json
+     ```
+
+     Replace `svc@you.co` with the email of the Confluence service account. The shell refuses to overwrite
+     an existing token file. If a command fails, stop, unset `TOKEN` and inspect any existing file before
+     removing it and retrying. On Linux and in CloudShell use `shred -u` instead of `rm -P`.
+   - Worked when: each `put-secret-value` call prints a `VersionId`.
+   - Until the tokens are in, every sync fails with HTTP 401 and sends 1 email, "RAG sync: import failed".
+     That is expected.
+   - **`secret-header` mode only.** The Backstage owner (owner answer 10) follows
+     `frontend/packages/backstage-plugin-rag/README.md`, "The API's secret-header mode". Nobody
+     prints the value.
+
+10. **AWS admin rights only: activate the cost tag.** The budgets count only spend that carries the tag
+    `project`. A person who can sign in to the management account (owner answer 7) does this step
+    there. In a standalone account, the person with AWS admin rights does it. **Do this step before Users get access.** Without
+    it the budget sees $0 and the monthly Spend stop never starts.
+    1. Wait until the stacks exist. AWS shows a tag key to Billing up to 24 hours after the first
+       resource with that tag exists.
+    2. Run:
+
+       ```bash
+       aws ce update-cost-allocation-tags-status --region us-east-1 \
+         --cost-allocation-tags-status TagKey=project,Status=Active
+       ```
+
+    3. Read `Errors` in the output. `"Errors": []` means the request worked. An entry with
+       `TagKeysNotFoundException` means Billing does not know the key `project` yet. Wait some hours
+       and run step 2 again, within the 24 hours.
+    4. Activation then takes up to 24 more hours.
+    5. The pre-deploy checks show a `WARN` for the inactive tag before the first deploy. After the stacks
+       exist, it shows a `FAIL` until the tag is Active. `pnpm run deploy:review` uses the same
+       rule. It refuses to write the review while the tag is inactive and the stacks exist. If the CI
+       identity cannot read the tag status, the review prints a `WARN` and continues. So always run the
+       check below.
+    - Worked when this prints `Active`:
+      `aws ce list-cost-allocation-tags --tag-keys project --region us-east-1 --query "CostAllocationTags[0].Status" --output text`
+
+---
 
 ## 5. Prove it works
 
@@ -476,15 +624,15 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
      `AVAILABLE`, and the `curl` call fails at the TLS handshake (no HTTP status).
 
 7. **A thumbs-down report sends 1 email.** In Backstage, a User clicks thumbs-down, optionally picks a category or
-   writes a comment, and clicks "Send report". The thumbs-down alone sends nothing (D-271).
+   writes a comment, and clicks "Send report". The thumbs-down alone sends nothing.
    - Worked when: 1 email arrives at `opsAlertEmail` within about 1 minute. Its subject is "AWS Notification Message",
-     and its body is JSON with `"report": "thumbs-down"` (D-270).
+     and its body is JSON with `"report": "thumbs-down"`.
 
 8. **The Evaluation over the company pages.** Do this check after check 2 shows `"status":"indexed"` for a source. It
    builds the Evaluation set: questions from the company pages with known good answers, each approved
-   by the owner. D-213 says its scores must block nothing. The current CI `eval-gate` can fail when
-   `EVAL_OBSERVATIONS` is set, which can block deployment review. Report this conflict; do not assume
-   the pipeline enforces D-213. Mode `none` only: in mode
+   by the owner. The evaluation decision says that its scores must block nothing. The current CI `eval-gate`
+   can fail when `EVAL_OBSERVATIONS` is set, which can block deployment review. Report this conflict; do not assume
+   the pipeline enforces that decision. Mode `none` only: in mode
    `secret-header` the runner sends no secret and gets 403. Then do steps 1 to 4, skip step 5, and report that.
    Each case asks 1 question of the Daily question cap. You need Python 3 with `boto3`, `bedrock:InvokeModel` on the
    draft profile and on its model in each EU Region that the profile routes to, and `logs:FilterLogEvents`
@@ -590,6 +738,14 @@ before it and a random suffix after it.
 - [docs/13_connecting_data_sources.md][sources]: each source, its token and its settings.
 - `deployment/README.md`: the optional keys of `production.json` and the CI check.
 - [docs/RUNBOOK.md][runbook]: each alarm and its first action, after the handover.
+- `docs/decision-log.md` and `docs/adr/`: the decisions behind the rules on this page.
+  - ADR-0019 and ADR-0020: API mode `none` and API mode `secret-header`.
+  - ADR-0010 and D-269: everyone with Backstage access can read what is indexed.
+  - D-213: evaluation scores block nothing.
+  - D-267: the `sourceImport` rate rule.
+  - D-270 and D-271: the thumbs-down email and its trigger.
+  - D-273: the conversation window and the budget rule.
+  - D-291: the Standard tier of the grounding guardrail and its read-back.
 
 ---
 

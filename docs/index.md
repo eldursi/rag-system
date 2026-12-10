@@ -31,12 +31,15 @@ Need a page that is not in a path? Use the site navigation or search. Some dated
 
 ## What the system does
 
-- **Answers:** a grounded answer with citations back to the source document, or a refusal when the corpus cannot support an answer.
-- **Follow-ups:** a follow-up in the same chat keeps the last 6 turns, a setting (retention: [data-flow inventory](system/data-flow-inventory.md)).
+We built the system so that an employee gets a grounded answer from our own pages, or an honest refusal when those pages cannot support one. Each answer carries citations back to the source document.
+
+- **Follow-ups:** a follow-up in the same chat keeps the last 6 turns. That number is a setting, and the [data-flow inventory](system/data-flow-inventory.md) states the retention.
 - **Search:** one search finds a passage by its words and by its meaning.
 - **Route:** Backstage is the intended route. It has a chat widget and a backend plugin that checks sign-in and forwards to the API.
-- **Protection modes:** the API has no authentication by default (`apiProtection: none`, an owner-accepted risk, ADR-0019). The optional `secret-header` mode accepts only the backend plugin's shared secret (ADR-0020). Details: [system map](system/system-map.md#read-this-first-access-and-status).
-- **Cost and sync:** 1 org-wide cost cap. A twice-daily sync imports changed GitLab Markdown and Confluence pages.
+- **Protection:** by default the API has no authentication, a risk the owner accepted. The optional `secret-header` mode accepts only the backend plugin's shared secret. The [system map](system/system-map.md#read-this-first-access-and-status) has the details.
+- **Cost and sync:** 1 org-wide cost cap applies. A twice-daily sync imports changed GitLab Markdown and Confluence pages.
+
+The next block shows what you can do right now.
 
 <div class="rag-status-callout" role="note" aria-label="What you can do right now">
   <div class="rag-status-item">
@@ -63,22 +66,24 @@ Dev URLs change on each recreate, so none is recorded here. Read them from the s
 
 ## How it works
 
-Three groups of people use the system: employees, content owners, and the owner with the deployer. They meet at the corpus, the API and the deployment.
-[User journeys](system/journeys.md) shows each group in a picture and step by step. The [AWS picture](system/diagrams.md#the-system-on-aws) shows the services.
-The [system map](system/system-map.md) splits the system into 2 parts, Ingestion and Answering. Terms are in the [glossary](glossary.md).
+Three groups of people use the system: employees, content owners, and the owner with the deployer. They meet at the corpus, the API and the deployment. [User journeys](system/journeys.md) shows each group in a picture and step by step, and the [AWS picture](system/diagrams.md#the-system-on-aws) shows the services. In order to make the design easy to hold in mind, the [system map](system/system-map.md) splits the system into 2 parts, Ingestion and Answering. The [glossary](glossary.md) defines our terms.
 
 ## Status
 
-The system runs on a core of **interfaces and implementations** (no AWS SDK in the domain), IaC in **AWS CDK (TypeScript)**, and
-ingestion in **TypeScript**. The 2 stacks run in the dev account. Production is not deployed. What runs now and
-what is open is in 1 place: [Where it runs](system/system-map.md#where-it-runs), on the system map.
+The domain core holds interfaces and implementations, so no AWS SDK code sits in the domain. We write the infrastructure as code in AWS CDK (TypeScript) and the ingestion in TypeScript. The 2 stacks run in the dev account, and production is not deployed. [Where it runs](system/system-map.md#where-it-runs), on the system map, is the 1 place that states what runs now and what is open.
 
 ## Main architecture decision
 
-The owner chose the architecture. No measured comparison decided it (ADR-0017). The production target is the S3 Vectors engine in the two-stack split.
-[ADR-0017](adr/0017-owner-selects-s3-vectors-two-stack-target.md) records the accepted trade-offs: no reranker in `eu-west-1`, no managed agentic multi-hop, and the S3 Vectors metadata cap.
-The answer path is 1 `Converse` call over a hybrid search (keyword plus vector) on the S3 Vectors index (D-203, D-235).
-It can call a reranker in eu-central-1 when `rerankerModelArn` is set.
+The owner chose the architecture, and no measured comparison decided it. The production target is the S3 Vectors engine in the two-stack split. We accepted 3 trade-offs with that choice: there is no reranker in `eu-west-1`, there is no managed agentic multi-hop, and S3 Vectors caps metadata.
+
+The answer path is 1 `Converse` call over a hybrid search (keyword plus vector) on the S3 Vectors index. When a reranker model is configured, the path can call a reranker in eu-central-1.
+
+| Where it lives | Name |
+|---|---|
+| Owner choice, no measured comparison | ADR-0017 |
+| Accepted trade-offs | [ADR-0017](adr/0017-owner-selects-s3-vectors-two-stack-target.md) |
+| Answer path decisions | D-203, D-235 |
+| Reranker setting | `rerankerModelArn` |
 
 ## Still to prove in the target account
 
@@ -93,6 +98,11 @@ These items are not finished:
 
 ## Conventions
 
-- eu-west-1 only. No OpenSearch. CDK in TypeScript; ingestion in TypeScript.
-- `/query` is a REST API in mode `none` (public, ADR-0019) or `secret-header` (ADR-0020). There is no IP allowlist and no per-user sign-in. Adding either needs a new ADR.
-- Diagrams are Mermaid. The Markdown docs are the source of truth for architecture.
+We deploy to eu-west-1 only, use no OpenSearch, and write CDK and ingestion in TypeScript. Diagrams are Mermaid, and the Markdown docs are the source of truth for architecture.
+
+The `/query` API is a REST API in mode `none` (public) or `secret-header`. It has no IP allowlist and no per-user sign-in, and adding either needs a new ADR.
+
+| Where it lives | Name |
+|---|---|
+| Mode `none` | ADR-0019, setting `apiProtection: none` |
+| Mode `secret-header` | ADR-0020 |

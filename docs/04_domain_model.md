@@ -5,51 +5,54 @@
 
 ## What the system does today
 
-A User asks a Question. The system finds passages in the indexed GitLab and Confluence pages,
-writes an answer from them, and checks the answer before it returns it.
+A User asks a Question. The system finds passages in the indexed GitLab and Confluence pages, writes an answer from them, and checks the answer before it returns it.
 
-The system is 2 stacks. A stack is one group of AWS resources that is deployed together (ADR-0016).
+To do this we split the system into 2 stacks. A stack is one group of AWS resources that is deployed together. The ingestion stack holds the source copies in S3, the importers, the 2 sync machines (ImportSource and IndexSource) and the Knowledge Base. The Knowledge Base is the Bedrock service that cuts documents into chunks, turns them into embeddings and searches them, and its vector store is S3 Vectors. The retrieval stack holds the query Lambda, the guardrails, the cost guard and the audit log.
 
-- `RagIngestionStack` holds the source copies in S3, the importers, the 2 sync machines (ImportSource and IndexSource) and the
-  Knowledge Base. The Knowledge Base is the Bedrock service that cuts documents into chunks,
-  turns them into embeddings and searches them. Its vector store is S3 Vectors (ADR-0017).
-- `RagRetrievalStack` holds the query Lambda, the guardrails, the cost guard and the audit log.
-
-The query Lambda runs 1 fixed pipeline (`src/modules/router/router.ts`):
+The query Lambda then runs 1 fixed pipeline:
 
 ```
 freshness check → cost guard → generate (AnswerGeneration) → Answer policy
 ```
 
+| Where it lives | Name |
+|---|---|
+| Ingestion stack | `RagIngestionStack` |
+| Retrieval stack | `RagRetrievalStack` |
+| Stack split, vector store | ADR-0016, ADR-0017 |
+| Pipeline | `src/modules/router/router.ts` |
+
 ## The answer interface: `AnswerGeneration`
 
-An interface is the type through which our code calls an outside service. `AnswerGeneration`
-(`src/modules/interfaces/answer-generation.ts`) hides the answer engine (ADR-0012). The
-engine and its test fake sit behind it and return the same thing: a **Draft**.
+Our code calls the answer engine through an interface, which is the type through which our code calls an outside service. The interface hides the engine, so the engine and its test fake return the same thing: a **Draft**.
 
 | Implementation | When it runs | What it does |
 |---|---|---|
 | `ConverseGeneration` | Always (the 1 production implementation, D-203) | Hybrid retrieval on the S3 Vectors index (`QueryVectors`), an optional Rerank, then `Converse` with the input-output guardrail. It rewrites a follow-up for retrieval. `Conversation` (`src/modules/conversation/`) saves the turn after the Answer policy. |
 | `FakeAnswerGeneration` | Tests only | Returns a canned Draft, so Router and module tests need no Bedrock. |
 
-`src/compose.ts` wires the implementation. It is the only wiring file in `src/` (AGENTS.md rule 3).
-`answer-generation-fake-contract.test.ts` checks that every implementation returns the same Draft shape.
+Only 1 wiring file in `src/` chooses the implementation. Neither implementation repeats a search, so the system has no agentic loop. This is an owner decision on cost and control.
 
-Neither implementation repeats a search. So the system has no agentic loop: an owner decision on cost and
-control (AGENTS.md rule 5).
+| Where it lives | Name |
+|---|---|
+| Interface | `src/modules/interfaces/answer-generation.ts` (ADR-0012) |
+| Wiring file | `src/compose.ts` (AGENTS.md rule 3) |
+| Shape check across implementations | `answer-generation-fake-contract.test.ts` |
+| No agentic loop | AGENTS.md rule 5 |
 
 ## The chain from question to answer
+
+A Question becomes a Draft, and the Answer policy turns the Draft into an Answer:
 
 ```
 Question → Draft (text + Evidence + steps) → Answer (+ ResponseCitations)
 ```
 
-The Knowledge Base owns chunking and ranking. Our domain is about routing, evidence handling and
-the answer policy.
+The Knowledge Base owns chunking and ranking. Our domain is therefore about routing, evidence handling and the answer policy.
 
 ## Concepts
 
-The definitions are short here. `GLOSSARY.md` holds the words to avoid.
+Each definition is short, and `GLOSSARY.md` holds the words to avoid.
 
 | Concept | Definition | Built by |
 |---|---|---|
@@ -69,24 +72,32 @@ The definitions are short here. `GLOSSARY.md` holds the words to avoid.
 
 ## Invariants (the rules tests check)
 
-- **C1 - Citation integrity:** every ResponseCitation points to a passage that is really in the
-  Evidence. An answer whose citations resolve to nothing is refused (FR-ANS-05).
+An invariant is a rule that must hold for every answer. Each has a short label that the tests and requirements use.
+
+- **C1 - Citation integrity:** every ResponseCitation points to a passage that is really in the Evidence.
+  An answer whose citations resolve to nothing is refused.
 - **G1 - Grounding:** an Answer passes the guardrail contextual-grounding check or is refused.
-  The check only blocks; it never edits the Answer. It runs once, after generation, in
-  `AnswerPolicy.finalise` through `ApplyGuardrail`, with all 3 inputs: source, query and answer
-  (AGENTS.md rule 5). The in-call guardrail on `ConverseGeneration` checks
-  input and PII only; it is not a grounding check. The threshold is provisional (ADR-0008).
-- **R1 - Refusal:** when the Evidence is not enough, the system says "I couldn't find an answer
-  to this in the docs." instead of guessing. It writes the reason to the audit log as a Step.
-- **F1 - Freshness:** a removal marker takes effect after a successful indexing job. Until then, old vectors can
-  still appear in answers. Use the [urgent withdrawal procedure](RUNBOOK.md#content-pause-blocks-every-answer) when access must stop
-  immediately. A stale index still answers, but the answer says `stale` or `partial`.
-- **I1 - Incremental ingestion:** the importers write an S3 object only when its content really
-  changed (a SHA check). So we never start a re-embed of an unchanged document. How fast the
-  Knowledge Base stops returning a deleted document is AWS behaviour, not ours to guarantee
-  (NFR-FRESH-07).
-- **B1 - Budget:** the org-wide daily question cap (context `dailyCap`; values: `DEPLOYER.md`, "The file, filled") cannot be exceeded. It is an atomic counter, not a cost estimate per call
-  (ADR-0005/0007).
+  The check only blocks and never edits the Answer.
+  It runs once, after generation, with all 3 inputs: source, query and answer.
+  The in-call guardrail on `ConverseGeneration` checks input and PII only, so it is not a grounding check.
+  The threshold is provisional.
+- **R1 - Refusal:** when the Evidence is not enough, the system says "I couldn't find an answer to this in the docs." instead of guessing.
+  It writes the reason to the audit log as a Step.
+- **F1 - Freshness:** a removal marker takes effect after a successful indexing job. Until then, old vectors can still appear in answers.
+  When access must stop immediately, use the [urgent withdrawal procedure](RUNBOOK.md#content-pause-blocks-every-answer).
+  A stale index still answers, but the answer says `stale` or `partial`.
+- **I1 - Incremental ingestion:** the importers write an S3 object only when its content really changed, which a SHA check decides.
+  So we never start a re-embed of an unchanged document.
+  How fast the Knowledge Base stops returning a deleted document is AWS behaviour, not ours to guarantee.
+- **B1 - Budget:** the org-wide daily question cap cannot be exceeded.
+  It is an atomic counter, not a cost estimate per call.
+
+| Invariant | Where it lives |
+|---|---|
+| C1 | FR-ANS-05 |
+| G1 | `AnswerPolicy.finalise`, through `ApplyGuardrail`; AGENTS.md rule 5; ADR-0008 |
+| I1 | NFR-FRESH-07 (deletion speed) |
+| B1 | Context `dailyCap`; values in `DEPLOYER.md`, "The file, filled"; ADR-0005, ADR-0007 |
 
 ## How the glossary terms are built
 
@@ -190,6 +201,8 @@ The table rows above stay short. Each term below has its full facts in a list.
 - D-213 says scores block nothing, but the current CI `eval-gate` can fail on supplied observations and block review. See `docs/ci-pipeline.md`.
 
 ## What stays ours, and why
+
+We keep these parts ourselves.
 
 - **The Answer policy** - the 1 place that decides whether an answer leaves the system.
 - **Daily question cap, Removal marker, Last complete sync** - the cost and freshness guarantees.

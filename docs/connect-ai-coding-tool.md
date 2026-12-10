@@ -4,32 +4,42 @@ Until the platform team sets up the company MCP gateway, you can reach the docs 
 coding tool (Claude Code, Cursor, Kiro) through this test gateway. The steps are in [Connect](#connect).
 
 MCP (Model Context Protocol) is a standard way for AI tools to call outside tools. The test gateway is a
-dev-only MCP endpoint in front of `POST /query` ([D-207](decision-log.md#d-207)). It offers 1 tool,
-`ask_the_docs`, with 1 input, `text`. The gateway is an Amazon Bedrock AgentCore Gateway. It speaks MCP
-version `2025-03-26` only.
+dev-only MCP endpoint in front of the query API. It is an Amazon Bedrock AgentCore Gateway, and it speaks MCP
+version `2025-03-26` only. It offers 1 tool, `ask_the_docs`, with 1 input, `text`.
 
 ## How the gateway reaches the documents
+
+A coding tool does not search the documents itself. It hands the question to the gateway, and the gateway passes it
+on to the same query path that every other client uses:
 
 1. The coding tool calls `ask_the_docs` on the AgentCore Gateway.
 2. The gateway sends the question to the API Gateway REST API at `POST /query`.
 3. The query Lambda embeds the question and searches the S3 Vectors index directly.
 4. The answer path applies its grounding checks and returns an answer with citations, or a refusal.
 
-The Bedrock Knowledge Base indexes the source documents into S3 Vectors. The gateway does not call the
-Knowledge Base directly. The API path also applies the existing audit, freshness and question-limit controls.
-See `infra/constructs/mcp-gateway-construct.ts` and `src/implementations/s3vectors/hybrid-retrieval.ts`.
+The Bedrock Knowledge Base indexes the source documents into S3 Vectors, but the gateway does not call the
+Knowledge Base directly. Because the gateway goes through the API path, the existing audit, freshness and
+question-limit controls apply to it as well.
 
-A company gateway could expose the same `POST /query` endpoint. Its authentication and corpus access require
-an approved company design. The test gateway is not that production design.
+A company gateway could expose the same `POST /query` endpoint. However, its authentication and corpus access
+require an approved company design, and the test gateway is not that production design.
 
 AWS also supports a direct AgentCore Gateway Knowledge Base target. AWS limits that target to managed
 Knowledge Bases ([AWS documentation](https://docs.aws.amazon.com/bedrock/latest/userguide/kb-gateway-target.html)).
 This system uses a `VECTOR` Knowledge Base, so that target does not apply to the current design.
 
+Where it lives:
+
+| What | Where |
+|---|---|
+| Gateway construct | `infra/constructs/mcp-gateway-construct.ts` |
+| Retrieval code | `src/implementations/s3vectors/hybrid-retrieval.ts` |
+| Decision | [D-207](decision-log.md#d-207) |
+
 ## Connect
 
 The gateway exists only when a developer deploys it with `--context mcpGateway=true`. Its URL is the stack
-output `GatewayUrl` of `RagRetrievalStack`. Read it, and use it as `<URL>` below:
+output `GatewayUrl` of `RagRetrievalStack`. We read it with this command and use it as `<URL>` below:
 
 ```bash
 aws cloudformation describe-stacks --region eu-west-1 --stack-name RagRetrievalStack \
@@ -56,16 +66,24 @@ If the command prints nothing, no gateway exists in that account. Ask a develope
 
 ## Limits
 
+The test gateway is a convenience for developers, so it carries limits that a production gateway would not.
+
 - Dev only. A production build refuses the gateway.
-- There is no sign-in. Anyone with the URL can ask. This is the same accepted risk as API mode `none`
-  ([ADR-0019](adr/0019-public-unauthenticated-query-api-no-ip-allowlist.md)).
-- Each answered question counts toward the daily cap ([dev value](system/system-map.md#where-it-runs)) and costs Bedrock money.
+- There is no sign-in. Anyone with the URL can ask. This is the same accepted risk as API mode `none`.
+- Each answered question counts toward the daily cap and costs Bedrock money.
 - An API 4xx error comes back as a generic `isError` result: "An internal error occurred".
-- Dev imports from a source mock, not from a real GitLab or Confluence ([where it runs](system/system-map.md#where-it-runs)).
+- Dev imports from a source mock, not from a real GitLab or Confluence.
   The sync schedules are off in dev, so answers can show `stale: true`.
 - The gateway also lists its own search tool, `x_amz_bedrock_agentcore_search`. Ignore it.
-- The test gateway is temporary. When the company gateway exists, the team hands over to it and removes the test gateway
-  (ticket `03-hand-over-to-company-gateway`).
+- The test gateway is temporary. When the company gateway exists, the team hands over to it and removes the test gateway.
+
+Where it lives:
+
+| What | Where |
+|---|---|
+| API mode `none` | [ADR-0019](adr/0019-public-unauthenticated-query-api-no-ip-allowlist.md) |
+| Daily cap (dev value) and the dev source mock | [where it runs](system/system-map.md#where-it-runs) |
+| Hand-over ticket | `03-hand-over-to-company-gateway` |
 
 ## Deploy and remove (developer)
 

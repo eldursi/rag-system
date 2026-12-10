@@ -1,8 +1,9 @@
 # Release checks
 
-Run these checks on each deploy, after the checks in `DEPLOYER.md` section 5. Run them in the dev
-account first, then in production. Each row says what to run, what you expect, and what to do if it
-fails. The [system map](system/system-map.md#where-it-runs) says which checks already passed in dev.
+A deploy that succeeds can still leave a permission, an endpoint setting or an alarm wrong. For that reason we run these
+checks on each deploy, after the checks in `DEPLOYER.md` section 5. We run them in the dev account first and then in
+production. Each check says what to run, what you expect, and what to do if it fails. The
+[system map](system/system-map.md#where-it-runs) says which checks already passed in dev.
 
 The checks cover these parts of the system:
 
@@ -15,7 +16,7 @@ The checks cover these parts of the system:
 | CI install and template hash | pnpm through Corepack; a hash check before the deploy |
 | Regression | The `DEPLOYER.md` checks and the alarm list |
 
-Set these names first. They match `DEPLOYER.md` section 5.
+Most checks need the API address, the query function and the API id. Therefore we set these names first, and they match `DEPLOYER.md` section 5.
 
 ```bash
 RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-name RagRetrievalStack \
@@ -27,7 +28,7 @@ API_HOST="${RAG_BASE_URL#https://}"; API_HOST="${API_HOST%%/*}"; API_ID="${API_H
 
 ## Checks
 
-The must-pass checks are IAM-1, API-2 to API-4, FB-3 and META-1.
+Each check below has an id. The must-pass checks are IAM-1, API-2 to API-4, FB-3 and META-1.
 
 ### IAM-1
 
@@ -214,6 +215,8 @@ flowchart LR
   C --> D[4. Write the dated proof file]
   D --> E[5. Production through CI]
 ```
+
+The checks run in a fixed order, because a replaced API or table cannot be undone after the deploy.
 
 1. Run API-1 and FB-1 in dev. Stop if either shows a replace.
 2. Deploy to dev (`docs/deploy-dev-from-a-laptop.md`).

@@ -3,16 +3,17 @@
 Internal, org-wide question answering over the GitLab Markdown and Confluence pages configured for import, on AWS
 **eu-west-1**.
 
-- **Ask:** Users ask questions in Backstage (a chat widget plus a backend plugin). The system returns a grounded answer with citations, or a refusal.
-- **Follow-ups:** a follow-up question continues the same conversation.
-- **Engine:** vector plus keyword search on the S3 Vectors index that a Bedrock Knowledge Base fills, then a Bedrock `Converse` call with an `eu.` Claude profile and a guardrail.
-- **Sync:** a twice-daily sync imports changed Markdown and page text. A large first sync resumes across runs.
-- **Limits:** an org-wide daily question cap, a monthly budget that sets the Spend stop, and OpsAlerts alarms limit cost and failure.
-- **Code:** interfaces and their AWS implementations in TypeScript; infrastructure in AWS CDK (TypeScript); ingestion in TypeScript.
+We built it so that employees can ask questions in Backstage and get an answer they can check.
 
-> **API access.** The default API mode is `none` (ADR-0019, accepted by the owner): the API has no
-> authentication. What that means, and the `secret-header` option (ADR-0020):
-> [system map, "Read this first"](docs/system/system-map.md#read-this-first-access-and-status).
+- **Ask:** users ask in Backstage, which has a chat widget and a backend plugin. The system returns a grounded answer with citations, or a refusal. A follow-up question continues the same conversation.
+- **Engine:** the answer comes from a vector plus keyword search on the S3 Vectors index that a Bedrock Knowledge Base fills. A Bedrock `Converse` call then writes it, with an `eu.` Claude profile and a guardrail.
+- **Sync:** a twice-daily sync imports changed Markdown and page text, and a large first sync resumes across runs.
+- **Limits:** an org-wide daily question cap limits cost. A monthly budget sets the Spend stop, and OpsAlerts alarms report cost and failure.
+- **Code:** we write interfaces and their AWS implementations in TypeScript, infrastructure in AWS CDK (TypeScript), and ingestion in TypeScript.
+
+> **API access.** The API has no authentication by default, which is mode `none`. The owner accepted this risk.
+> What it means, and the `secret-header` option, are in the
+> [system map, "Read this first"](docs/system/system-map.md#read-this-first-access-and-status). The decisions are ADR-0019 and ADR-0020.
 
 > **Dev-only MCP route.** The company MCP gateway does not exist yet. A dev test gateway lets Claude Code, Cursor or Kiro ask the docs.
 > It has no sign-in. See [`docs/connect-ai-coding-tool.md`](docs/connect-ai-coding-tool.md).

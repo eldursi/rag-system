@@ -2,11 +2,11 @@
 
 > **Company account: start at `DEPLOYER.md` (repo root).** This page is for a laptop deploy to a dev account only. Never use it for the company account.
 
-This page is for a developer, or a coding agent, who deploys the RAG system to a dev AWS account from a laptop.
-It gives the copy-and-paste path first, then the test steps, then the first-time setup of a new account, then the background.
+A developer, or a coding agent, deploys the RAG system to a dev AWS account from a laptop, and this page walks through it.
+We give the copy-and-paste path first. The test steps follow, then the first-time setup of a new account, and the background comes last.
 
-Run every command from the repo root, in 1 zsh terminal. Every step ends with a **Worked when** line that a command can check.
-If a check fails, stop at that step. For a guided option, run `scripts/try-it.sh` (see `scripts/README-try-it.md`).
+Run every command from the repo root, in 1 zsh terminal. Every step ends with a **Worked when** line that a command can check,
+so when a check fails, stop at that step. A guided option exists: run `scripts/try-it.sh` (see `scripts/README-try-it.md`).
 
 Pick your case:
 
@@ -19,9 +19,8 @@ Pick your case:
 
 Use this section when both stacks exist, for example after you pull new code.
 
-**Each deploy replaces the whole configuration.** CDK does not remember the `--context` values of the last deploy.
-A value that you leave out goes back to its default. For example, a deploy without the source settings deletes the
-2 sync machines (ImportSource and IndexSource). Pass the same settings every time.
+**Each deploy replaces the whole configuration.** CDK does not remember the `--context` values of the last deploy, so a value that you leave out goes back to its default.
+A deploy without the source settings, for example, deletes the 2 sync machines (ImportSource and IndexSource). Pass the same settings every time.
 
 1. Sign in. The session lasts some hours; sign in again when a command says the credentials expired.
 
@@ -69,7 +68,7 @@ A value that you leave out goes back to its default. For example, a deploy witho
    Optional mock switches: add `--context sourceMockSlowGitlab=true`, `--context sourceMockLatencyMs=<ms>` (maximum 20000),
    or `--context sourceMockRetryAfterSeconds=<s>` to the array.
 
-   **Real sources.** Use only projects and spaces that every employee can read (ADR-0010). Put each token into its secret first:
+   **Real sources.** Use only projects and spaces that every employee can read. Put each token into its secret first:
    see [Put a token into its secret](13_connecting_data_sources.md#put-a-token-into-its-secret). Do not paste a token in the terminal.
 
    ```bash
@@ -86,11 +85,11 @@ A value that you leave out goes back to its default. For example, a deploy witho
    **No source.** Keep only the `anomalyMonitorArn` line. The deploy uploads the sample corpus (see
    [What a no-source deploy gives you](#what-a-no-source-deploy-gives-you)).
 
-   - `anomalyMonitorArn`: an account holds 1 AWS-services Cost Anomaly monitor. The stack subscribes to the
-     existing one. Without it, the pre-deploy checks fail with
+   - `anomalyMonitorArn`: an account holds 1 AWS-services Cost Anomaly monitor, and the stack subscribes to the
+     existing one. Without the setting, the pre-deploy checks fail with
      `the account already holds an AWS-services Cost Anomaly monitor`.
-   - A source setting creates the 2 sync machines. With no source, the stack has no sync machines, by design
-     (`infra/ingestion-stack.ts`). With a source set, the deploy removes the sample corpus. The token secrets exist either way.
+   - A source setting creates the 2 sync machines. With no source, the stack has no sync machines, by design.
+   - With a source set, the deploy removes the sample corpus. The token secrets exist either way.
 
    **Worked when:** `print -l -- $CTX` shows `anomalyMonitorArn=arn:aws:ce::...`, not `None`. A real-sources array has no `sourceMock` line.
 
@@ -132,10 +131,10 @@ A value that you leave out goes back to its default. For example, a deploy witho
 ### If step 6 fails with "Cannot update export ... in use by RagRetrievalStack"
 
 The full message is `Cannot update export RagIngestionStack:ExportsOutputRef<name> as it is in use by RagRetrievalStack`.
-The change replaces a `RagIngestionStack` resource that `RagRetrievalStack` reads, for example SystemStateTable
-(CDK id `FreshnessTable`) after a key change. CloudFormation refuses the change and rolls `RagIngestionStack` back.
-Nothing changed. Deploying the stacks in another order does not help: `RagRetrievalStack` depends on
-`RagIngestionStack`, so the ingestion stack always deploys first.
+It appears when the change replaces a `RagIngestionStack` resource that `RagRetrievalStack` reads, for example SystemStateTable
+(CDK id `FreshnessTable`) after a key change. CloudFormation refuses the change and rolls `RagIngestionStack` back, so nothing changed.
+Deploying the stacks in another order does not help, because `RagRetrievalStack` depends on
+`RagIngestionStack` and the ingestion stack always deploys first.
 
 Dev only. In the company account, stop and report (`DEPLOYER.md`, section 6).
 
@@ -189,8 +188,8 @@ Run the quick check after each deploy. Run the Bruno collection and a sync when 
 
 ### Quick check
 
-The check asks 2 questions that count against the daily question cap (default 40). Run it once.
-With the mock, run [A sync](#a-sync) first, so the mock pages are in the index.
+The check asks 2 questions that count against the daily question cap (default 40), so run it once.
+With the mock, run [A sync](#a-sync) first, so that the mock pages are in the index.
 
 1. Read the API URL and run the check.
 
@@ -201,8 +200,7 @@ With the mock, run [A sync](#a-sync) first, so the mock pages are in the index.
    ```
 
    **Worked when:** the output ends with the lines below. The numbers after `citations=` and `latencyMs=`
-   can differ. A test in this repository (`tests/deploy-guide.test.ts`) checks these lines against the quick check
-   script.
+   can differ. A repository test checks these lines against the quick check script.
 
 <!-- EXPECTED-QUICK-CHECK-RESULT -->
 ```text
@@ -217,27 +215,27 @@ Guarded attempts consumed by this run: 2 (org-wide daily cap defaults to 40)
 QUICK CHECK OK
 ```
 
-The default grounded question is about the sample corpus (the incident-response runbook). With a source set, the deploy
-does not upload the sample corpus, so set both questions before you run the check:
+The default grounded question is about the sample corpus (the incident-response runbook). Because the deploy
+does not upload the sample corpus when a source is set, set both questions before you run the check:
 
 ```bash
 export RAG_QUICK_CHECK_GROUNDED_Q="<a question your indexed corpus answers>"
 export RAG_QUICK_CHECK_OUT_OF_CORPUS_Q="<a question it certainly does not>"
 ```
 
-Left unset against a real corpus, 3 checks fail (200, not refused, citations) for a document that was never indexed.
+Left unset against a real corpus, 3 checks fail (200, not refused, citations), because the document was never indexed.
 The script then prints a line that starts with "the deploy works" and says the corpus cannot answer this question.
 For the mock, use `How long is each team on call?` and `What is the capital of France?`. The mock content is:
 
 - GitLab `README.md`: "The team ships every Tuesday". GitLab `docs/onboarding.md`: laptop on day 1, buddy for 2 weeks.
 - Confluence "Engineering overview": 4 teams. Confluence "On-call rota": each team is on call 1 week at a time.
 
-Any other result means a real fault. Common ones:
+Any other result means a real fault. The common ones are these:
 
 - A transport error or a `status=404`: the URL is wrong or the stack is not ready.
 - A `status=429`: the Daily question cap is spent. Wait for the next UTC day.
 - A `status=403`: something in front of the API refuses the request. Report it. API Gateway itself
-  has no IP allowlist (ADR-0019), so a 403 with no body comes from a proxy in front of it.
+  has no IP allowlist, so a 403 with no body comes from a proxy in front of it.
 - `grounded answer is NOT refused` fails with "the endpoint ANSWERED and chose to refuse": the index holds no page that answers
   the question. For the sample corpus, the Knowledge Base ingestion job (Step 13) did not complete. For a source, no sync completed.
 - A `status=502`: the query Lambda did not start. Read its log and report the first error line:
@@ -274,9 +272,8 @@ Any other result means a real fault. Common ones:
 
 ### A sync
 
-A sync needs a source. ImportSource reads 1 source and sends an index request to a queue.
-The queue starts IndexSource, which runs as `<source>-<run name>`.
-[13_connecting_data_sources.md](13_connecting_data_sources.md) describes the flow and the real-source details.
+A sync needs a source. ImportSource reads 1 source and sends an index request to a queue, and the queue then starts IndexSource,
+which runs as `<source>-<run name>`. The page on connecting data sources describes the flow and the real-source details.
 
 1. Start ImportSource for GitLab with a named run.
 
@@ -310,9 +307,8 @@ The queue starts IndexSource, which runs as `<source>-<run name>`.
 
 ## First-time setup of a new account
 
-Use this part for a fresh clone and a new dev AWS account. A coding agent or a person can follow it from top to bottom.
-Steps 1 to 8 prepare the machine and the account. Steps 9 to 12 deploy with the [Deploy](#deploy) commands.
-Steps 13 to 15 prove it.
+A fresh clone and a new dev AWS account need a one-time setup, and a coding agent or a person can follow it from top to bottom.
+Steps 1 to 8 prepare the machine and the account. Steps 9 to 12 then deploy with the [Deploy](#deploy) commands, and Steps 13 to 15 prove that the deploy works.
 
 A step marked HUMAN ONLY needs a person with AWS admin rights. Report any point where you had to guess, ask or read code.
 
@@ -323,16 +319,16 @@ A step marked HUMAN ONLY needs a person with AWS admin rights. Report any point 
 | **Developer** (the developer machine, with dev AWS access) | Implements the tickets, runs measurements, pushes the code. | Deploy to the new account. |
 | **Deployer** (this guide, dev account only) | Configures and deploys to a dev account from a fresh clone. The company account starts at `DEPLOYER.md`. | Edit code, tests, infrastructure, scripts or docs. |
 
-The deployer **stops and reports** when a step fails and the fix needs a code change. Report the step
-number, the command and its full output. The developer makes the fix.
+The deployer **stops and reports** when a step fails and the fix needs a code change. The report holds the step
+number, the command and its full output, and the developer makes the fix.
 
 The deployer also stops and reports when the guide leaves it to guess, to ask, or to read code. Each
 such point becomes a fix in this guide.
 
 ### Deployer-editable settings
 
-The deployer edits **no file in the repository**. It sets these values as environment variables or as
-`--context key=value` arguments to `./scripts/deploy-dev.sh`. Nothing else is edited.
+The deployer edits **no file in the repository**. Instead, it sets the values below as environment variables or as
+`--context key=value` arguments to `./scripts/deploy-dev.sh`, and nothing else is edited.
 
 | Setting | Where it goes | Value | Where to get it |
 |---|---|---|---|
@@ -344,12 +340,12 @@ The deployer edits **no file in the repository**. It sets these values as enviro
 | AWS profile | `AWS_PROFILE` | The profile for the new account. | The person with AWS admin rights. |
 | `anomalyMonitorArn` (optional) | `--context anomalyMonitorArn=...` | The ARN of the account's existing AWS-services Cost Anomaly monitor. | Only when the Step 9 pre-deploy checks FAIL on the anomaly check; its `fix:` line prints the value. Effect: the stack subscribes OpsAlerts to that monitor and creates none. |
 
-Optional settings for after this guide, each set only when the person with AWS admin rights asks:
+The settings below are optional and belong after this guide. Set each one only when the person with AWS admin rights asks:
 
 - `apiProtection=secret-header`: the API refuses requests without the shared secret header.
   Steps under "After this guide".
 - `conversationWindowTurns=N` (1 to 20, default 6): how many of the latest turns a follow-up session keeps
-  and sends to the model. A larger window costs more per follow-up question (D-273).
+  and sends to the model. A larger window costs more per follow-up question.
 - `evalSchedule=<EventBridge schedule expression>`, for example `rate(1 day)`: a scheduled
   evaluation run through `/query`. Each run asks every evaluation case, so it can spend the
   whole Daily question cap. Unset means no schedule. In `secret-header` mode its requests get 403.
@@ -358,14 +354,14 @@ Optional settings for after this guide, each set only when the person with AWS a
   Region with Rerank. The deploy-time model Region check does not resolve this ARN yet. A production config refuses any other Region.
 - `guardrailTier=standard`: the input-output guardrail uses the Standard tier and the EU guardrail profile
   `eu.guardrail.v1:0`, so its check can run in another EU Region. Unset means `classic`. The grounding
-  guardrail is always Standard through that profile, whatever this value is (D-291).
+  guardrail is always Standard through that profile, whatever this value is.
 - `embeddingModelArn=<foundation-model ARN in eu-west-1>`: the model that turns text into vectors
   Unset means Titan Text Embeddings V2. **Cannot change in place:** a change later replaces the
   Knowledge Base and every document must be indexed again. The model must output 1024 dimensions.
 
 The first deploy of a new account sets no `gitlabProjects`, `confluenceSpaces`, `env=prod` or other context value.
-Sources must be employee-readable, `apiProtection` stays at its default `none` for this guide (the quick check sends no
-secret header), and production deploys run only in GitLab CI.
+Sources must be employee-readable. The setting `apiProtection` stays at its default `none` for this guide, because the quick check sends no
+secret header. Production deploys run only in GitLab CI.
 
 **DEPLOYER-FILL: account conventions.** Required tags, name prefixes, KMS keys, log retention and
 permissions boundary for this account. The CDK bootstrap qualifier. For the company account,
@@ -381,11 +377,11 @@ company account, `DEPLOYER.md` section 2 and section 4 cover CI.
 ### What a no-source deploy gives you
 
 A deploy with no document source uploads a small sample corpus (`sample-corpus/`)
-to the corpus bucket. With no source, nothing indexes it, so Step 13 starts 1 Knowledge Base ingestion job
+to the corpus bucket. Nothing indexes it when no source exists, so Step 13 starts 1 Knowledge Base ingestion job
 by hand. After that job, `/query` answers questions about the sample pages.
 
-With no source, every answer reports the index age as unknown (`updatedAt: null`, `stale: true`), because
-no sync has run (D-206). Real answers need a configured source and 1 completed sync: see
+Because no sync has run, every answer reports the index age as unknown (`updatedAt: null`, `stale: true`).
+Real answers need a configured source and 1 completed sync: see
 [Deploy](#deploy), Step 3, "Real sources".
 
 ## Part 1: Prepare the machine
@@ -480,9 +476,9 @@ The pre-deploy checks in Step 9 check the use case too.
 ### Step 7: The tagged model profile (CDK makes it)
 
 Model calls through the plain `eu.` profile carry no `project` tag, so the budget cannot see their
-spend. `RagRetrievalStack` fixes this itself: it copies the `eu.` profile into an application
+spend. `RagRetrievalStack` fixes this itself by copying the `eu.` profile into an application
 inference profile (a copy of a model profile that carries your own tags) with the tag
-`project=rag-system`. Nothing to do here. Do not create a profile by hand.
+`project=rag-system`. There is nothing to do here, and you must not create a profile by hand.
 
 After the first deploy (Step 11), check the copy. Its name is `RagRetrievalStack-generation-<hash>`:
 
@@ -606,7 +602,7 @@ Run the last command again until the status is `COMPLETE`. Then run the [quick c
 ### Step 14: HUMAN ONLY: activate the cost-allocation tag
 
 The budget filters on the `project` tag. Until the tag is active, the budget matches no spend and
-protects nothing (ADR-0018). Only the AWS Organizations management account, or a standalone account,
+protects nothing. Only the AWS Organizations management account, or a standalone account,
 can activate it.
 
 1. Open **Billing and Cost Management**, then **Cost allocation tags**, then **User-defined**.
@@ -648,10 +644,9 @@ point where you had to guess, ask a question or read code. Write "none" if there
 ### Why `deploy-dev.sh` is the only laptop path
 
 `RagRetrievalStack` needs `modelArn` on every deploy, or the query Lambda fails at cold start
-(`missing required env var: MODEL_ARN`). `./scripts/deploy-dev.sh` always passes it. It passes extra
-`--context key=value` arguments on to CDK. Every query Lambda setting, with the context key that sets
-it, is in `contracts/query-settings.ts`. The stacks and what each holds are in
-[services.md](system/services.md).
+(`missing required env var: MODEL_ARN`). `./scripts/deploy-dev.sh` always passes it, and it passes extra
+`--context key=value` arguments on to CDK. The query Lambda settings and the stacks are listed in
+[Where it lives](#where-it-lives).
 
 ### When something goes wrong
 
@@ -684,7 +679,7 @@ S3 Vectors index first, then run it again. Never destroy a stack that holds real
   the README at `frontend/packages/backstage-plugin-rag/README.md` (outside `docs/`, so not a link). Set `rag.apiBaseUrl` to the
   `QueryApiEndpoint` output. To check the plugins first, run `pnpm install --frozen-lockfile` in
   `frontend/`, then `pnpm run test && pnpm run pack:check`.
-- **Optional: the secret header (ADR-0020).** Do this only when the person with AWS admin rights asks for it. The
+- **Optional: the secret header.** Do this only when the person with AWS admin rights asks for it. The
   steps, the 403 effect on the quick check and the rotation are in [RUNBOOK.md](RUNBOOK.md), "API protection secret".
 - **Sources and tokens.** The Owner decides which employee-readable sources to connect.
   Tokens go into Secrets Manager only, through a file, never as a command argument:
@@ -697,7 +692,7 @@ S3 Vectors index first, then run it again. Never destroy a stack that holds real
 
 ### Test MCP gateway (optional)
 
-A test MCP gateway lets an AI agent (Claude Code, Cursor, Kiro) ask the docs through the tool `ask_the_docs` (D-207).
+A test MCP gateway lets an AI agent (Claude Code, Cursor, Kiro) ask the docs through the tool `ask_the_docs`.
 
 1. Add it: `./scripts/deploy-dev.sh --deploy $CTX --context mcpGateway=true`. Pass your `$CTX` too: each deploy replaces the whole configuration ([Deploy](#deploy)).
 2. Read the MCP URL from the stack output `GatewayUrl` of `RagRetrievalStack`.
@@ -705,11 +700,11 @@ A test MCP gateway lets an AI agent (Claude Code, Cursor, Kiro) ask the docs thr
 4. Remove it: deploy again with `$CTX` and without the flag.
 
 To connect a tool, see [Ask the docs from an AI coding tool](connect-ai-coding-tool.md).
-Anyone with the URL can ask (no sign-in), the same as the API URL today (ADR-0019). A production build refuses the flag.
+Anyone with the URL can ask (no sign-in), the same as the API URL today. A production build refuses the flag.
 
 ### Publish the docs site (S3 and CloudFront)
 
-The optional stack `RagDocsStack` is added only by an explicit flag (`docsStack=true`), never
+The optional stack `RagDocsStack` exists only when the explicit flag `docsStack=true` is set, never
 because a build folder exists, so a plain `cdk synth` is unaffected. Build the site first:
 
 ```bash
@@ -719,3 +714,23 @@ pnpm exec cdk deploy RagDocsStack --context docsStack=true --require-approval ne
 
 It serves a private S3 bucket through CloudFront Origin Access Control. There is no hosted chat UI:
 the chat runs only inside Backstage.
+
+### Where it lives
+
+The prose above keeps names to a minimum. These are the exact references.
+
+| Topic | Reference |
+|---|---|
+| Employee-readable sources only | ADR-0010 |
+| Unauthenticated API and no IP allowlist | ADR-0019 |
+| Secret header protection | ADR-0020 |
+| Cost-allocation tag and budget | ADR-0018 |
+| Conversation window | D-273 |
+| Guardrail tier | D-291 |
+| Index age unknown with no source | D-206 |
+| Test MCP gateway | D-207 |
+| Sync machines absent with no source | `infra/ingestion-stack.ts` |
+| Query Lambda settings and their context keys | `contracts/query-settings.ts` |
+| Stacks and what each holds | [services.md](system/services.md) |
+| Sync flow and real-source details | [13_connecting_data_sources.md](13_connecting_data_sources.md) |
+| Quick check lines test | `tests/deploy-guide.test.ts` |
