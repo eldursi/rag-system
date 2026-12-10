@@ -21,7 +21,7 @@ Cost control is org-wide only. In this decision "org-wide" means this project, n
 - The system has no per-team quotas, counters, budget splits or cost attribution.
 - The system has no mapping from a user to a team.
 
-`CostGuard` has 1 call, `authorizeAnswer()`. It checks the Spend stop and adds 1 to the org-wide daily count. Client request keys only link audit records.
+`CostGuard` has 1 call, `authorizeAnswer()`. It checks the Spend stop and adds 1 to the org-wide daily count. The API reads no client request key. Each request gets a trace id, which is the API Gateway request id or a generated UUID, and the audit record carries it.
 
 We considered per-team reserve-and-reconcile and per-team inference profiles. We did not choose them because the cap defends against the whole system running away, not against 1 team starving another, and the extra machinery does not serve that purpose.
 

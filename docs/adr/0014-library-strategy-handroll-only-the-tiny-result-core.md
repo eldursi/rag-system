@@ -11,7 +11,7 @@ Every library adds a dependency that we must review, update and secure. A librar
 
 This choice matters in 2 places in our system. The first is error handling. `Result` is a type that holds either a value or an error, and the error unions are sets of named error shapes, and we keep both in the core of the code. A functional library such as `neverthrow` or `fp-ts` offers the same idea. However, it brings its own idioms, and it saves less code than it costs.
 
-The second place is orchestration. An agent framework such as LangChain manages loops and tool calls, but our answer path is a fixed sequence with no loop: retrieve, an optional rerank, then 1 model call. Ingestion is a deterministic workflow on Step Functions, which is an AWS service that runs a fixed series of steps. A framework would add packages and remove no code.
+The second place is orchestration. An agent framework such as LangChain manages loops and tool calls, but our answer path is a fixed sequence with no loop: retrieve (which calls an embedding model), an optional rerank, a rewrite call for a follow-up question, 1 answer call, and a non-answer check call on a grounded answer. Ingestion is a deterministic workflow on Step Functions, which is an AWS service that runs a fixed series of steps. A framework would add packages and remove no code.
 
 ## Decision
 
@@ -48,5 +48,5 @@ We revisit this decision if a future ADR reopens an agentic loop, or if a librar
 | No framework is banned by name | [D-151](../decision-log.md#d-151) |
 | Strands is pre-approved if an agentic loop is added | D-142 |
 | Ingestion workflow on Step Functions | [ADR-0016](0016-split-ragstack-into-ingestion-and-retrieval-stacks.md) |
-| `tsx` runs `infra/app.ts` | `infra/app.ts` |
+| `tsx` runs `infra/app.ts` | `cdk.json` key `app` (`pnpm exec tsx infra/app.ts`) |
 | Ingestion runs on Node.js | [ADR-0025](0025-ingestion-runs-on-nodejs.md) |

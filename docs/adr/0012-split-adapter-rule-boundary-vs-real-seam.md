@@ -39,9 +39,9 @@ exists.
 
 Ingestion is TypeScript ([ADR-0025](0025-ingestion-runs-on-nodejs.md)). GitLab and
 Confluence are 2 scope adapters on 1 engine, which runs the scope. The engine's S3 adapters are the corpus store and
-the state store. The ingestion code lives in 3 folders: `ingestion/core`, `ingestion/sources` and `ingestion/aws`.
+the state store. The ingestion code lives in 4 folders: `ingestion/core`, `ingestion/sources`, `ingestion/aws` and `ingestion/handlers`.
 
-An architecture test pins the rule. Every interface in the modules folder that declares a method must have a fake, and
+An architecture test pins the rule. Every interface in `src/modules/interfaces` that declares a method must have a fake, and
 the test derives the port and fake lists from the folders. The Converse adapter and its fake share 1 suite, so the fake
 keeps the real Draft shape.
 

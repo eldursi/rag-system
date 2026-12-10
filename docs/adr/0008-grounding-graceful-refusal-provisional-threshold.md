@@ -38,7 +38,9 @@ CloudFormation has no grounding tier property on its guardrail resource, `AWS::B
 - A NO_ANSWER turn counts as refused in the response, the audit record and the evaluation, with `refused: true` and no citations.
 - The user reads the model's own reply for a NO_ANSWER turn, not the standard refusal text.
 - A reply equal to the guardrail block text becomes the standard refusal text, because the frontend finds a guardrail block by text.
-- A grounding refusal and an empty answer return the standard refusal text.
+- A grounding refusal, and an empty draft with no guardrail block, return the standard refusal text.
+- An empty draft marked as a guardrail block returns the guardrail block text.
+- An empty reply from the model itself is a backend failure (`retrieval/backend-unavailable`), not a refusal.
 - The Conversation stores a refused turn with an empty answer and no sources.
 - The judge fails open: if it is down, the system returns the grounded answer.
 - The environment variable `NON_ANSWER_CHECK=off` turns the check off.
@@ -55,7 +57,7 @@ CloudFormation has no grounding tier property on its guardrail resource, `AWS::B
 
 **Version fingerprints.** A change to the threshold, a message or the profile cuts a new grounding `GuardrailVersion`. A change to the PII list, a filter strength or the tier cuts a new input-output `GuardrailVersion`. An architecture test pins both.
 
-**Freshness.** Only the operator pause stops answers, and it returns 503. A stale, unknown or unreadable Source Watermark, which is the record of when a source last synced, does not refuse. Every answer and refusal carries an `index` field with 3 values:
+**Freshness.** Only the operator pause and a failed freshness read stop answers, and both return 503. A failed read is a DynamoDB error or unprocessed keys on the control items. A stale, unknown or unreadable Source Watermark, which is the record of when a source last synced, does not refuse. Every answer and refusal carries an `index` field with 3 values:
 
 - `updatedAt` is the oldest Source Watermark across the sources, or `null` if a source never synced.
 - `stale` is true when `updatedAt` is `null` or older than `indexWarnAfterHours` (default 48).

@@ -22,9 +22,9 @@ A wrong design costs money spent past the limit, or answers that stop for the wr
 1. It reads the Spend stop item with a strongly consistent `GetItem` and no cache. If `engaged` is present and not exactly `false`, the guard blocks the answer and does not touch the counter.
 2. It then runs 1 conditional `UpdateItem` on today's counter (UTC day). The update adds 1 to the count, on the condition that the count does not exist yet or is below the cap. If the condition fails, the guard blocks the answer. The counter item expires after 2 days.
 
-The API returns 429 for both causes. Every attempt counts: a retry with the same client request key and the same question uses a new unit. Request keys only link audit records, and a unit limits admitted runs, not dollars.
+The API returns 429 for both causes. Every attempt counts: a retry with the same client request key and the same question uses a new unit. Each admitted retry takes another unit and gets its own trace id, and a unit limits admitted runs, not dollars.
 
-The cap value comes from the cost cap setting in the CDK context, then from an environment variable, then from a default of 40. Only dev uses the default. Production must set the cap in its deployment config, which holds 125 today, and the config parser refuses a production config without it.
+The cap value passes through 2 stages. At synth, the CDK context `dailyCap` sets it, or the default of 40 when the context is absent, and the stack writes it to the `DAILY_CAP` environment variable of the Lambda. At cold start, the Lambda requires `DAILY_CAP` and fails when it is absent. Only dev uses the default. Production must set the cap in its deployment config, which holds 125 today, and the config parser refuses a production config without it.
 
 The counter update makes 1 SDK attempt. The code retries it only on a throttling error, with full jitter, at most 2 times. We do not retry a 500 or a timeout, because the write may have happened. The Spend stop read uses a separate client with 3 SDK attempts.
 

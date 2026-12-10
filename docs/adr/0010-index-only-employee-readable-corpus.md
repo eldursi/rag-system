@@ -11,7 +11,7 @@ We answer questions from a corpus of GitLab Markdown and Confluence pages, and e
 
 Source systems restrict content. A Confluence space, a GitLab project or an S3 prefix can be readable by a single team. If such content enters the corpus, any employee can read it through an answer, because retrieval does not know who asks. Access control per document would need identity-aware retrieval, which means copying source permissions, filtering documents by user and splitting retrieval by team. We do not have these.
 
-An exporter indexes every page that its service account can read in the configured scope. The service account therefore decides what enters the corpus.
+An exporter reads every page that its service account can read in the configured scope. The service account therefore bounds what enters the corpus. The planner also holds back a readable document whose metadata is malformed or over budget.
 
 ## Decision
 
@@ -44,7 +44,7 @@ We considered a code check of the GitLab project visibility. We did not build it
 | What | Where |
 | --- | --- |
 | Configured GitLab projects and Confluence spaces | `gitlabProjects`, `confluenceSpaces` |
-| Open owner decision on how often the source owner confirms again | `docs/system/data-flow-inventory.md`, ticket 33 |
+| No source recertification: a project or space stays indexed while it is configured for import | `docs/system/data-flow-inventory.md` |
 | API without protection (anyone with the URL can read the corpus) | `apiProtection` mode `none`, ADR-0019 |
 | Shared-secret mode | `apiProtection` mode `secret-header`, ADR-0020 |
 | Input-output guardrail | ADR-0008 |

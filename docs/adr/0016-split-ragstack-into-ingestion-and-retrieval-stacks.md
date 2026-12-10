@@ -23,9 +23,9 @@ The ingestion stack builds the index. It holds:
 - the system state table, which stores ownership, freshness, the 2 latches and the counters;
 - the S3 vector bucket and index, and 1 classic Knowledge Base with 1 data source per indexed prefix, `gitlab/` and `confluence/`;
 - the GitLab and Confluence importers and their token secrets;
-- 2 Standard Step Functions state machines.
+- 2 Standard Step Functions state machines, created only when at least 1 source is configured.
 
-The first state machine imports a source. It runs 1 execution per source on a schedule, at 03:00 and 12:00 UTC. The second state machine indexes a source. It runs once for each index request from SQS, and the Knowledge Base runs 1 job at a time.
+The first state machine imports a source. It runs 1 execution per source on a schedule, at 03:00 and 12:00 UTC. The schedules are disabled unless the context `syncSchedulesEnabled` is true. The second state machine indexes a source. It runs once for each index request from SQS, and the Knowledge Base runs 1 job at a time.
 
 The retrieval stack serves questions. It holds:
 
@@ -44,10 +44,10 @@ We considered putting the Knowledge Base in the retrieval stack. We did not choo
 
 ## Consequences
 
-- Ingestion and retrieval deploy, change or remove independently of each other.
+- Each stack has its own deployment scope: a change to the importers deploys without the API.
 - The retrieval stack depends on the ingestion stack, so the ingestion stack deploys first and cannot be removed while retrieval exists.
 - The retrieval stack reads identifiers across stacks, so a change to an exported identifier in ingestion affects retrieval.
-- Standard workflows have no 5-minute limit, so a long ingestion job completes.
+- Standard workflows have no 5-minute limit, so an ingestion job can run longer, within the 24-hour `IndexSource` timeout.
 - We revisit this decision if a third data stack becomes necessary.
 
 ### Where it lives
