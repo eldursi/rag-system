@@ -86,9 +86,6 @@ Rules: see the root AGENTS.md.
   the removed retriever switch (D-235) and context `generationPath` (D-203) are not read. The query role holds no `bedrock:Retrieve`.
 - `scripts/deploy-production.ts` review refuses a production vector index that is not `ENHANCED` (`indexModeVerdict`);
   a first deploy only warns, because a new vector bucket defaults to `ENHANCED`.
-- Context `queryApiMigration=regional-first` is deploy 1 of 2 for a query API that is still `EDGE`: API Gateway
-  refuses the endpoint type and the enhanced TLS policy in 1 update. `deploy-dev.sh --checks` check 4d reads the live API.
-  `deployment/production.json` cannot carry the flag: a new API gets the end state in 1 deploy.
 - Ownership expiry is fixed, never renewed: `IMPORT_LOCK` (import timeout 12 h + 30 min queue handoff = 45,000 s) and
   `INDEX_LOCK` (24 h, 86,400 s from the IndexSource start) in `constructs/sync-timing.ts` (ADR-0022, D-265).
   The Lambdas read them as `IMPORT_OWNERSHIP_SECONDS` and `INDEX_OWNERSHIP_SECONDS`.

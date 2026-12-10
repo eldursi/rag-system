@@ -335,8 +335,8 @@ size limits are in [docs/13_connecting_data_sources.md][sources], "Long project 
 
 ## 4. Deploy through GitLab CI
 
-The 2 deploy jobs are manual: a person clicks **Run** in the GitLab pipeline page. The review job
-writes `deployment-review.json`. The deploy job deploys only what it names, including a hash of the
+The 2 deploy jobs are manual: a person clicks **Run** in the GitLab pipeline page for each. The review job
+writes `deployment-review.json`, and the deploy job deploys only what that file names, including a hash of the
 synthesized templates.
 
 ```mermaid
@@ -428,7 +428,7 @@ flowchart TD
      `aws sns list-subscriptions --region eu-west-1 --query "Subscriptions[?Endpoint=='<alert email>'].SubscriptionArn" --output text`
    - CDK created both token secrets with a random placeholder value. The person with AWS admin rights replaces the
      value of each configured source with the real token. The secret of an unused source stays a placeholder.
-   - The input is hidden. The token goes through a file that only the owner can read. It never
+   - The input is hidden, and the token goes through a file that only the owner can read. It never
      appears as a command argument.
    - Run the block in `bash`. CloudShell uses `bash`. In `zsh`, the default shell on macOS, `read -p` fails
      and no token is stored:
@@ -477,9 +477,9 @@ flowchart TD
        `TagKeysNotFoundException` means Billing does not know the key `project` yet. Wait some hours
        and run step 2 again, within the 24 hours.
     4. Activation then takes up to 24 more hours.
-    5. The pre-deploy checks show a `WARN` for the inactive tag before the first deploy. After the stacks
-       exist, it shows a `FAIL` until the tag is Active. `pnpm run deploy:review` uses the same
-       rule. It refuses to write the review while the tag is inactive and the stacks exist. If the CI
+    5. Before the first deploy, the pre-deploy checks show a `WARN` for the inactive tag. After the stacks
+       exist, they show a `FAIL` until the tag is Active. `pnpm run deploy:review` uses the same
+       rule: it refuses to write the review while the tag is inactive and the stacks exist. If the CI
        identity cannot read the tag status, the review prints a `WARN` and continues. So always run the
        check below.
     - Worked when this prints `Active`:

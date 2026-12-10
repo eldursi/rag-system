@@ -68,7 +68,7 @@ describe('architecture: /query REST API edge', () => {
 });
 
 // The default endpoint is REGIONAL and accepts TLS 1.2 or 1.3 only. The enhanced policy needs
-// an endpoint access mode (BASIC). The 2-deploy migration of an existing API: query-api-transport-migration.test.ts.
+// an endpoint access mode (BASIC).
 describe('architecture: /query REST API transport', () => {
   it('uses a REGIONAL endpoint, the enhanced TLS 1.2 policy and BASIC access mode', () => {
     const template = synth();

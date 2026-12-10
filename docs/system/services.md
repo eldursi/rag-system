@@ -420,7 +420,6 @@ version parameter, which is infrastructure, not app config.
 `generationMaxTokens`, `generationTemperature`,
 `allowedOrigins`, `indexWarnAfterHours`, `opsAlertEmail`, `apiProtection` (`none` or `secret-header`),
 `nonAnswerCheck`, `rerankerModelArn`, `guardrailTier`, `embeddingModelArn`,
-`queryApiMigration` (`regional-first`, [D-169](../decision-log.md#d-169)),
 `monthlyBudgetUsd`, `dailyBudgetUsd`, `organizationManagementAccount`, `anomalyMonitorArn`,
 `evalSchedule`, `invocationLogging` (`on` or `off`), `docsStack`, `sourceImport`, `syncSchedulesEnabled`,
 `mcpGateway` (dev only), and the dev mock keys `sourceMock`, `sourceMockLatencyMs`, `sourceMockRetryAfterSeconds`,

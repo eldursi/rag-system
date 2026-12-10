@@ -50,7 +50,7 @@ check_model_region() {
 
 # Pre-deploy checks: read-only checks of every account-level input a deploy needs.
 # One PASS or FAIL line per check, the exact fix under each FAIL, the cost tag is a WARN on a first deploy and a FAIL once our stacks exist,
-# exit 1 on any FAIL. Read API calls (sts, cloudformation describe-stacks and describe-stack-resources, apigateway get-rest-api, bedrock get-*, ce list-* and get-anomaly-monitors, sns list-*), plus
+# exit 1 on any FAIL. Read API calls (sts, cloudformation describe-stacks and describe-stack-resources, bedrock get-*, ce list-* and get-anomaly-monitors, sns list-*), plus
 # 1 bedrock-runtime converse probe per model (about 1 output token; CHECKS_SKIP_MODEL_PROBE=1 skips it).
 # Inputs: expectedAccountId and opsAlertEmail come from `--context key=value` on the command line or
 # from EXPECTED_ACCOUNT_ID / OPS_ALERT_EMAIL (also anomalyMonitorArn / ANOMALY_MONITOR_ARN). Models: MODEL_ARN or MODEL_PROFILE_ID, plus
@@ -176,35 +176,6 @@ pre_deploy_checks() {
     stack_profile="$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const r=(JSON.parse(s).StackResources??[]).find(x=>x.ResourceType==="AWS::Bedrock::ApplicationInferenceProfile");if(r)console.log(r.PhysicalResourceId)}catch{}})' <<<"$out")"
     if [[ -n "$stack_profile" ]]; then pf_pass "RagRetrievalStack holds its tagged application inference profile $stack_profile"
     else pf_warn "RagRetrievalStack has no application inference profile: model spend is untagged" "deploy again with --deploy; CDK creates the profile from modelArn"; fi
-  fi
-
-  # 4d) The query API endpoint migration. API Gateway refuses the endpoint type and the
-  #     enhanced TLS policy in 1 update, so an API that is still EDGE needs 2 deploys: first with
-  #     --context queryApiMigration=regional-first (endpoint type only), then without it (the policy).
-  local migration api_id api api_type api_policy
-  migration="$(pf_context queryApiMigration "" "$@")"
-  api_id=""
-  if out="$(aws cloudformation describe-stacks --stack-name RagRetrievalStack --region "$REGION" --output json 2>/dev/null)"; then
-    api_id="$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const o=(JSON.parse(s).Stacks?.[0]?.Outputs??[]).find(x=>x.OutputKey.startsWith("QueryApiEndpoint"));const m=o&&/^https:\/\/([a-z0-9]+)\.execute-api\./.exec(o.OutputValue);if(m)console.log(m[1])}catch{}})' <<<"$out")"
-  fi
-  if [[ -z "$api_id" ]]; then
-    pf_pass "no query API yet: it is created REGIONAL with TLS 1.2 or 1.3 in 1 deploy"
-  elif ! api="$(aws apigateway get-rest-api --rest-api-id "$api_id" --region "$REGION" --output json 2>/dev/null)"; then
-    pf_warn "cannot read query API $api_id (aws apigateway get-rest-api denied)" "needs apigateway:GET; if the API is still EDGE, deploy first with --context queryApiMigration=regional-first"
-  else
-    api_type="$(pf_json endpointConfiguration.types <<<"$api" | tr -d '[]"')"
-    api_policy="$(pf_json securityPolicy <<<"$api")"
-    if [[ "$api_type" == EDGE && "$migration" != regional-first ]]; then
-      pf_fail "query API $api_id is EDGE: API Gateway refuses the endpoint type and the TLS policy in 1 update" "deploy with --context queryApiMigration=regional-first, then deploy again without it"
-    elif [[ "$api_type" == EDGE ]]; then
-      pf_pass "query API $api_id is EDGE: this deploy changes only the endpoint type; deploy again without queryApiMigration"
-    elif [[ -n "$migration" && "$api_policy" == SecurityPolicy_* ]]; then
-      pf_fail "query API $api_id already has $api_policy: queryApiMigration=$migration would remove it" "deploy without --context queryApiMigration"
-    elif [[ -n "$migration" ]]; then
-      pf_warn "query API $api_id is already $api_type: queryApiMigration=$migration changes nothing" "deploy without --context queryApiMigration to set the TLS policy"
-    else
-      pf_pass "query API $api_id is $api_type ($api_policy): this deploy sets the end state"
-    fi
   fi
 
   # 5) Anthropic use case (one-time per account; needed for Anthropic models before Claude Opus 4.7).

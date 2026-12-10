@@ -525,8 +525,6 @@ with a `fix:` line under each FAIL. All checks are reads except 1 model probe pe
   Explorer, the line is a `WARN`.
 - The alert check finds the `OpsAlerts` topic. Before the first deploy it is a `PASS` ("first
   deploy"). After it, the line is a `WARN` until the person with AWS admin rights confirms the email (Step 12).
-- The query API check (check 4d) reads the live API with `aws apigateway get-rest-api`. Before the
-  first deploy it is a `PASS` ("no query API yet"). A fresh account has no such API.
 
 **Worked when:** the last line is `pre-deploy checks: all checks passed` and the exit code is 0. Each model
 shows a `lifecycle ACTIVE` line and a `probe of ... answered` line. One `WARN` for the cost-allocation

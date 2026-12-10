@@ -17,7 +17,7 @@ import { dirname, join } from 'node:path';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
 import { apiProtection } from '../api-protection.js';
-import { EU_INFERENCE_REGIONS, parseQueryApiMigration } from '../config.js';
+import { EU_INFERENCE_REGIONS } from '../config.js';
 import { createQueryGuardrails } from './query-guardrails.js';
 import { toQueryLambdaEnv, type QueryContext } from '../../contracts/query-settings.js';
 
@@ -232,17 +232,11 @@ export class QueryApiConstruct extends Construct {
     // `RestApiProps` has no security policy prop in this aws-cdk-lib, so the L1 escape hatch sets it.
     // AWS refuses an update from TLS_1_0 to the legacy TLS_1_2, so the enhanced policy with the same
     // TLS 1.2 and 1.3 ciphers is used; an enhanced policy requires an endpoint access mode.
-    // An API that is still EDGE (dev, created before the REGIONAL change) needs 2 deploys: API Gateway refuses the
-    // endpoint type and the enhanced policy in 1 update. Context `queryApiMigration=regional-first`
-    // (deploy 1) changes only the endpoint type and keeps the legacy policy; deploy 2 (no flag) adds
-    // the policy. A new API is created with the end state in 1 deploy.
     const cfnApi = api.node.defaultChild as CfnRestApi;
-    if (parseQueryApiMigration(this.node.tryGetContext('queryApiMigration')) !== 'regional-first') {
-      cfnApi.securityPolicy = 'SecurityPolicy_TLS13_1_2_2021_06';
-      cfnApi.endpointAccessMode = 'BASIC';
-    }
+    cfnApi.securityPolicy = 'SecurityPolicy_TLS13_1_2_2021_06';
+    cfnApi.endpointAccessMode = 'BASIC';
     // The deployment hash covers methods and resources, not these API properties. Salt it so the
-    // stage gets a new deployment when they change (the endpoint-type migration asks for a redeploy).
+    // stage gets a new deployment when they change.
     api.latestDeployment?.addToLogicalId({ endpointTypes: ['REGIONAL'], securityPolicy: cfnApi.securityPolicy, endpointAccessMode: cfnApi.endpointAccessMode });
     this.api = api;
     this.queryFn = queryFn;

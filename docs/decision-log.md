@@ -70,6 +70,7 @@ The rules in force on 2026-12-03. Each row names the entry or ADR that holds the
 | Docs homes | Architecture in 3 pages (map, code reference, diagrams); 1 page per deploy topic; archived proofs are redacted. 5 repeated facts have 1 home each; other pages link. | [D-202](#d-202), [D-237](#d-237) |
 | Docs | 1 reading path, no grey diagram backgrounds. Closed research is archived. This log opens with this table. | [D-161](#d-161), [D-197](#d-197), [D-200](#d-200) |
 | ADR writing | ADRs use `adr/template.md`: a 1-sentence Decision field on top, then Context, Decision and Consequences. Present tense, active voice, no idioms or hedges, few cross-references. | [D-295](#d-295) |
+| Query API transport | The query API is always created `REGIONAL` with the enhanced TLS 1.2 or 1.3 policy. No context switches it, and no pre-deploy check reads a live API. | [D-296](#d-296) |
 
 ## ADRs
 
@@ -3157,3 +3158,10 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Writing rules.** Active voice, present tense for decisions. No idioms, no metaphors and no hedges; "knock-on consequences" and "design smell" are allowed. Define each term on first use. No sentence-length limit. Few cross-references: explain the point in the page itself. No commit ids, and no dates of events such as "removed on" a day; the only date on a page is an ADR's Date field. ADRs are written greenfield: as if decided from the start, with no history of an earlier design, switch or migration, and with the real reason for the choice.
 - **Reason.** The owner reviewed the Next e-commerce Azure DevOps wiki ADRs and chose their argument flow. Dense lines of ADR and D- ids make the text hard to read.
 - **Change.** `AGENTS.md` now describes this layout and no longer says that each ADR states its rule first. The Decision field and the Decision section change together. No existing ADR is rewritten yet.
+
+<a id="d-296"></a>
+### D-296 🟢 The query API has no migration context *(2026-12-10, owner decision)*
+
+- **Decision.** The CDK context `queryApiMigration` and check 4d of `deploy-dev.sh --checks` are removed. Every deploy creates the query API as `REGIONAL` with `SecurityPolicy_TLS13_1_2_2021_06` and access mode `BASIC`.
+- **Reason.** The context was a 2-deploy transition for a query API that was still `EDGE`. The system is greenfield: every new deploy creates a `REGIONAL` API, so the transition has no use.
+- **Change.** `parseQueryApiMigration` and the construct branch are deleted, and the default synth output is unchanged. The 3 test cases for the context and the 5 cases for check 4d are deleted. The default is pinned in `tests/architecture/query-api.architecture.test.ts`. Earlier entries keep their text.

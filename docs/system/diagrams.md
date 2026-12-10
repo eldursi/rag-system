@@ -1247,8 +1247,6 @@ flowchart TD
   file does not list, and the Lambda fails at cold start when a required variable is missing.
 - Hybrid search runs only on an `ENHANCED` vector index. The production deploy review reads the index mode with
   the S3 Vectors SDK and refuses any other mode. On a first deploy there is no index yet, so it only warns.
-- Check 4d of the dev pre-deploy checks reads the live query API. It fails on an `EDGE` API
-  unless the deploy sets the regional-first context, because that API needs 2 deploys.
 
 ---
 
@@ -1279,5 +1277,5 @@ The sections above explain the design in plain words. This table holds the exact
 | 5. Data flow | The job starts with `StartIngestionJob`. |
 | 6. Sync machines | Constructs: `infra/constructs/import-source-construct.ts`, `infra/constructs/import-batch-steps.ts` and `infra/constructs/index-source-construct.ts`. Metric `LastCompleteSyncUpdated`, log line `RAG_SYNC_METRIC_FAILED`, alarm `SourceFreshnessAlarm-n`. Bedrock reads are `GetIngestionJob` and `ListIngestionJobs`. The index request fails with `LockLost`. The lock moves from `import#<importId>` to `index#<name>`. The consumer run name is `<source>-<import id>`. Event counts come from `GetExecutionHistory`. The redrive denial is `SyncNoRedrive`. The dev mock acceptance is D-265. |
 | 7. Cost control | The cap is context `dailyCap` (values: `DEPLOYER.md`, "The file, filled"). The org-wide decision is ADR-0005. The Spend stop is the item `spend-stop` in SystemStateTable, read with `GetItem` ([D-138](../decision-log.md#d-138)). The profile tag is `project=rag-system` (ADR-0018). Alarms: `CapReachedAlarm`, `BudgetWatcherUnrecognisedAlarm`, `BudgetWatcherErrorsAlarm`. The notices are in `infra/constructs/cost-control-construct.ts`. |
-| 8. Deploy-time checks | AGENTS.md rules 1 and 2. Both exceptions are `AwsCustomResource`. The full-text one is `TextSearchConfig` (`UpdateMetadataConfiguration`, `infra/constructs/s3-vectors-kb-construct.ts`). The logging resource is in `infra/constructs/invocation-logging-construct.ts`. The managed type is `Type: MANAGED` (ADR-0011). The review command is `pnpm run deploy:review`, with `indexModeVerdict` in `scripts/deploy-production.ts`. The dev checks run with `scripts/deploy-dev.sh --checks`, and the migration context is `--context queryApiMigration=regional-first` ([D-169](../decision-log.md#d-169)). |
+| 8. Deploy-time checks | AGENTS.md rules 1 and 2. Both exceptions are `AwsCustomResource`. The full-text one is `TextSearchConfig` (`UpdateMetadataConfiguration`, `infra/constructs/s3-vectors-kb-construct.ts`). The logging resource is in `infra/constructs/invocation-logging-construct.ts`. The managed type is `Type: MANAGED` (ADR-0011). The review command is `pnpm run deploy:review`, with `indexModeVerdict` in `scripts/deploy-production.ts`. The dev checks run with `scripts/deploy-dev.sh --checks`. |
 | Notes for developers | `assertEuModelArn` and `EU_INFERENCE_REGIONS` are in `infra/config.ts`. The ARN settings are `modelArn` and `nonAnswerCheckModelArn` (AGENTS.md rule 2). The lint script is `scripts/lint-mermaid.mjs`. |
