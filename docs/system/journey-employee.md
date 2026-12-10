@@ -1,6 +1,6 @@
 # Journey 1: An employee asks a question
 
-An employee uses the "Ask the docs" chat in Backstage to ask about indexed documents.
+An employee uses the "Ask the docs" chat in Backstage to ask about indexed documents. This page follows one question from the moment it is typed until the answer, a refusal or an error comes back.
 
 ## Ask and read the answer
 
@@ -13,16 +13,15 @@ An employee uses the "Ask the docs" chat in Backstage to ask about indexed docum
 5. Ask a follow-up in the same conversation, or select the "New conversation" icon in the panel header to start again.
 6. Select the copy button under an answer to copy its text.
 
-The system searches indexed pages and checks the draft against its sources. If it cannot support an answer, it returns a refusal.
+Behind the chat, the system searches the indexed pages and checks its draft answer against the sources it found. If those sources cannot support an answer, it returns a refusal instead.
 
-A follow-up uses the last 6 turns. Conversation data becomes eligible for deletion 24 hours after the last turn.
-Deletion runs asynchronously, so the data can remain longer. See [personal data and retention](data-flow-inventory.md).
+A follow-up question uses the last 6 turns of the conversation. Conversation data becomes eligible for deletion 24 hours after the last turn. Deletion runs asynchronously, so the data can remain longer. The [personal data and retention](data-flow-inventory.md) page has the detail.
 
 ## Give feedback
 
-Use the thumbs-up or thumbs-down button below an answer or refusal.
-Thumbs-down opens a short report. Select 1 category (optional) and add a comment (optional). Select "Send report".
-Feedback does not change the answer. If submission fails, the chat shows an error.
+Feedback tells the team whether an answer or a refusal helped. Use the thumbs-up or thumbs-down button below it.
+
+Thumbs-down opens a short report. Select 1 category and add a comment, both optional, then select "Send report". Feedback does not change the answer, and if the submission fails, the chat shows an error.
 
 ## When the chat cannot answer
 
@@ -56,20 +55,17 @@ Scroll horizontally or open the image to read the diagram.
 
 [Failure modes](failure-modes.md) lists each cause and the status code behind each message.
 
-A freshness warning does not block an answer. "These docs may be out of date" means the answer can miss recent edits.
-"Some docs could not be refreshed" means some documents are missing from answers or out of date. It has 2 causes:
+Besides a refusal, the chat can show a freshness warning, which does not block an answer. "These docs may be out of date" means the answer can miss recent edits. "Some docs could not be refreshed" means some documents are missing from answers or out of date, and it has 2 causes:
 
 - The sync could not index the newest version of a document, for example because the file is too large.
   Answers leave that document out.
 - The sync could not read a whole GitLab project or Confluence space. Answers use its older text.
 
-The warning stays until someone fixes the cause at the source. Tell the service owner if it stays.
-Both warnings can appear together.
+The warning stays until someone fixes the cause at the source, so tell the service owner if it stays. Both warnings can appear together.
 
 ## How a question uses the daily cap
 
-A cited answer, a refusal, and a guardrail block each use 1 unit. A fault after the cost check also uses 1 unit.
-A busy response, content pause, daily cap stop, or Spend stop does not use a unit.
+The daily cap limits how many questions the system answers each day. A cited answer, a refusal and a guardrail block each use 1 unit, and so does a fault after the cost check. A busy response, a content pause, a daily cap stop or a Spend stop does not use a unit.
 
 ## Related pages
 

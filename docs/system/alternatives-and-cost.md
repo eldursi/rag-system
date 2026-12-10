@@ -1,6 +1,6 @@
 # Alternatives and cost
 
-This page is for the owner who judges the engine choice and the cost. It answers 3 questions:
+This page is for the owner who judges the engine choice and the cost. Because the owner has to weigh the engine against the options and against the money it spends, the page answers 3 questions:
 
 1. Why did we build on a Bedrock Knowledge Base with S3 Vectors, and not on one of the AWS options?
 2. What does a question cost, and what limits stop the spend?
@@ -46,16 +46,9 @@ Reviews:
 - [Why not native AWS](../research/why-not-native-aws-2026-11-25.md).
 - [Why not X](../research/why-not-x-and-aws-samples-2026-11-25.md).
 
-How we compare (INFERRED):
+We compare ourselves with the AWS options on 2 layers (INFERRED). On the policy layer we are stronger than any AWS reference design, because we cite or refuse, show the index age on every answer, hold a hard cost cap and keep an audit record. On the retrieval layer we are closer to the managed option, because we run hybrid search on the S3 Vectors index itself. A reranker runs only when a reranker model is configured, and none is configured by default.
 
-- **Policy layer: stronger** than any AWS reference design. We have cite or refuse, the index age on every
-  answer, a hard cost cap and an audit record.
-- **Retrieval layer: closer** to the managed option. We have hybrid
-  search on the S3 Vectors index itself. A reranker runs only when `rerankerModelArn` is set, which is off by default.
-
-AWS's decision guide says: try Amazon Q Business first, then Bedrock Knowledge Bases, then a custom build.
-VERIFIED We sit between options 2 and 3. The table gives the reason for each step away from Q
-Business.
+AWS's decision guide says to try Amazon Q Business first, then Bedrock Knowledge Bases, then a custom build. VERIFIED We sit between options 2 and 3. The table below gives the reason for each step away from Q Business. The setting that turns the reranker on is `rerankerModelArn`.
 
 ## Ours against the options
 
@@ -69,29 +62,32 @@ Business.
 
 Also checked: Amazon Kendra is closed to new customers. VERIFIED
 
-**What would change the decision.** Only the owner reopens a closed option.
-
-- The Managed KB reopens only if the owner drops the "own S3 vector bucket" rule ([D-149](../decision-log.md#d-149)).
-- An agent loop reopens only with Evaluation set evidence and a new ADR ([D-142](../decision-log.md#d-142)).
+**What would change the decision.** Only the owner reopens a closed option. Since we chose the engine to own the vector store, the Managed KB reopens only if the owner drops that rule. An agent loop is a separate question, and it reopens only with Evaluation set evidence and a new ADR. The closures are recorded as [D-149](../decision-log.md#d-149) and [D-142](../decision-log.md#d-142).
 
 ### Accuracy evidence
 
-- Anthropic measured 49 % fewer failed retrievals with contextual embeddings plus keyword search.
-  With reranking added, it was 67 %. VERIFIED Their datasets, 2024, not ours.
-- Our exact-ID lookup is retired ([D-268](../decision-log.md#d-268)). Their example failure ("Error code TS-999")
-  now depends on the keyword (BM25) part of hybrid search, which matches the identifier in the page text. REPO
-- Semantic against hybrid on our index, in dev: over 25 Evaluation set cases recall@12 is equal in every category.
-  Exact-identifier recall@1 goes from 4 to 5, recall@5 from 7 to 8 (no A/B script is kept, D-235). REPO
-- We have no measured comparison of 2 engines. ADR-0017 lists this as an accepted risk. The real-corpus Evaluation
-  set (a Deployer step, `DEPLOYER.md` section 5, check 8) and the comparison tickets (14, 21) close it. REPO
+The evidence is thin, so we state what each source measured and where it stops.
+
+- Anthropic measured 49 % fewer failed retrievals with contextual embeddings plus keyword search. With reranking added, it was 67 %. VERIFIED Their datasets, 2024, not ours.
+- Our exact-ID lookup is retired. Therefore their example failure ("Error code TS-999") now depends on the keyword (BM25) part of hybrid search, which matches the identifier in the page text. REPO
+- We compared semantic with hybrid search on our index, in dev, over 25 Evaluation set cases. Recall@12 is equal in every category. Exact-identifier recall@1 goes from 4 to 5, and recall@5 from 7 to 8. No A/B script is kept. REPO
+- We have no measured comparison of 2 engines. The ADR for the engine choice lists this as an accepted risk. The real-corpus Evaluation set and the comparison tickets close it. The set is a Deployer step. REPO
+
+Where it lives:
+
+- [D-268](../decision-log.md#d-268): the exact-ID lookup is retired.
+- D-235: no A/B script is kept.
+- ADR-0017: the accepted risk.
+- `DEPLOYER.md` section 5, check 8: the Deployer step.
+- Tickets 14 and 21: the comparison.
 
 ## The cost model
 
-This projection covers the answer path: 1 `Converse` call over a hybrid search (D-203). It replaces the `RetrieveAndGenerate` estimates. Prices are the AWS Price List API (`GetProducts`, eu-west-1, list
-price, no free tier, no discount).
+This projection covers the answer path, which is 1 `Converse` call over a hybrid search. We take the prices from the AWS Price List API for eu-west-1 at list price, with no free tier and no discount.
 
-**The production model is configuration** (`context.modelArn` is still `replace-me` in
-`deployment/production.json`). This projection uses Claude Haiku 4.5 on the `eu.` profile, as in dev.
+The production model is configuration, and it is still the placeholder `replace-me` in the production settings. Therefore this projection uses Claude Haiku 4.5 on the `eu.` profile, as in dev.
+
+Where it lives: D-203 (the `Converse` path), `GetProducts` (the Price List API call), `context.modelArn` in `deployment/production.json`.
 
 ### Calls per question
 
@@ -107,16 +103,13 @@ REPO: `src/modules/answering/answer-policy.ts`, `src/implementations/bedrock/con
 | `ApplyGuardrail` contextual grounding | 1 | 1 | 0 |
 | `Converse` non-answer check (Haiku) | 1 | 1 | 0 |
 
-The input-output guardrail checks the question with content filters and the prompt-attack filter. It masks
-personal data in the answer (`infra/constructs/query-guardrails.ts`).
+The input-output guardrail checks the question with content filters and the prompt-attack filter. It also masks personal data in the answer. The guardrail is defined in `infra/constructs/query-guardrails.ts`.
 
 ### Token and text sizes: an upper bound
 
-The recorded dev answers hold latency and answer length only
-(`.claude/reports/dev-answers-2026-11-30/`). So each size below is the largest size the code allows. INFERRED
-CloudWatch holds measured token counts per Haiku call (`AWS/Bedrock` `InputTokenCount`, `OutputTokenCount`).
-In a 14-day dev window, across 4 dev model ids (641 calls with token data), the largest call had 5,231 input tokens and the
-largest answer 412 output tokens. Both are under the bounds below (live dev, `GetMetricData`, statistic `Maximum`).
+The recorded dev answers hold latency and answer length only, so each size below is the largest size the code allows. INFERRED CloudWatch does hold measured token counts per Haiku call. In a 14-day dev window, across 4 dev model ids (641 calls with token data), the largest call had 5,231 input tokens and the largest answer 412 output tokens. Both are under the bounds below.
+
+Where it lives: `.claude/reports/dev-answers-2026-11-30/` (recorded answers), metrics `InputTokenCount` and `OutputTokenCount` in `AWS/Bedrock` (live dev, `GetMetricData`, statistic `Maximum`).
 
 | Input | Upper bound | Derivation |
 |---|---:|---|
@@ -180,11 +173,9 @@ USD, from the sizes and prices above. INFERRED
 | Audit record | 1,764 bytes (`audit-lisbon.json`, a refusal) × 0.57 / GB | 0.000001 | 0.000001 |
 | **Total** | | **0.0288** | **0.0979** |
 
-The Haiku calls make 76 % (first question) to 93 % (follow-up) of the total. The guardrail checks make
-most of the rest. The measured Lambda time is lower: the longest recorded answer took 3.2 s (`latencyMs`
-3,196, `q-escalation-21.json`), 0.000027 USD.
+The Haiku calls make 76 % (first question) to 93 % (follow-up) of the total, and the guardrail checks make most of the rest. The measured Lambda time is lower than the 25 s timeout in the table. The longest recorded answer took 3.2 s, which costs 0.000027 USD. The record is `q-escalation-21.json`, with `latencyMs` 3,196.
 
-Not in the total:
+Some items are not in the total:
 
 - DynamoDB calls other than the cost guard (freshness, conversation). Each extra write
   unit a question adds 0.0026 USD a month at the cap. The number of units a question uses is `[VERIFY: needs a measured count]`.
@@ -194,8 +185,7 @@ Not in the total:
 - Audit records: in dev, answered records are at most 1,664 bytes (23 records), refused records at most 1,449 bytes
   (25 records). So the 1,764-byte refusal above is larger than every dev record, and an answered record is not
   larger than it (live dev: `/rag/audit-retrieval`, 62 records).
-- Bedrock model invocation logging. It is off unless context `invocationLogging=on` (D-153). In dev it is off:
-  `GetModelInvocationLoggingConfiguration` returns no configuration (live dev).
+- Bedrock model invocation logging. It is off unless context `invocationLogging=on` (D-153). In dev it is off, because `GetModelInvocationLoggingConfiguration` returns no configuration (live dev).
 
 ### Cost a month at the production cap
 
@@ -206,13 +196,11 @@ The cap is 125 questions a day (`dailyCap`, `deployment/production.json`): 3,750
 | Every question a first question, every size at its maximum | 3,750 × 0.028797 | 107.99 |
 | Every question a follow-up with 6 full earlier turns | 3,750 × 0.097902 | 367.13 |
 
-The real cost is lower: real questions and answers are far shorter than the maximum. The recorded answers
-were 142 to 641 characters. A measured typical cost needs the token counts that Bedrock reports per call
-(the `InputTokenCount` and `OutputTokenCount` metrics). That measurement is outstanding.
+The real cost is lower, because real questions and answers are far shorter than the maximum. The recorded answers were 142 to 641 characters. A measured typical cost needs the token counts that Bedrock reports per call, and that measurement is outstanding.
 
-The production monthly budget is 263 USD (`monthlyBudgetUsd`). The first-question upper bound stays below it. The follow-up
-upper bound at the 6-turn window does not: it is 367 USD. With the 3-turn window it was 248 USD. If real
-follow-ups came near this bound, the Spend stop would stop answers at 100 % of the budget (D-273).
+The production monthly budget is 263 USD. The first-question upper bound stays below it, but the follow-up upper bound at the 6-turn window does not, because it is 367 USD. If real follow-ups came near this bound, the Spend stop would stop answers at 100 % of the budget.
+
+Where it lives: `monthlyBudgetUsd` (the budget), D-273 (the 6-turn window and the Spend stop).
 
 Fixed monthly items: outstanding. They depend on the production corpus size and its daily change rate,
 which nobody has measured:
@@ -238,7 +226,7 @@ From the pricing research.
 
 [View the steps](../assets/slides/cost-timeline.gif)
 
-Billing data arrives hours late, so the daily question cap is the real-time limit and the monthly budget is the slow limit. The Spend stop is 1 DynamoDB item that closes `/query` until a person clears it. All 3 limits apply to answers only, not the cost of the sync.
+Billing data arrives hours late. Therefore the daily question cap is the real-time limit, and the monthly budget is the slow limit. The Spend stop is 1 DynamoDB item that closes `/query` until a person clears it. All 3 limits apply to answers only, not to the cost of the sync.
 
 | Limit | Values | How it works | Where |
 |---|---|---|---|
@@ -252,8 +240,10 @@ Other guards:
 - The query Lambda runs at most 20 at once.
 - The Backstage backend allows each User 1 question in flight and 10 per minute.
 - A question has at most 4,000 characters.
-- Generation uses temperature 0.2 and at most 800 output tokens (the `generationTemperature` and `generationMaxTokens` defaults, `contracts/query-settings.ts`).
-- CDK tags model spend: it copies the `eu.` profile into a tagged application inference profile.
+- Generation uses temperature 0.2 and at most 800 output tokens.
+- CDK tags model spend. It copies the `eu.` profile into a tagged application inference profile.
+
+The generation values are the `generationTemperature` and `generationMaxTokens` defaults in `contracts/query-settings.ts`.
 
 What is still missing:
 
@@ -267,10 +257,7 @@ What is still missing:
 
 ## Sync resilience
 
-The sync runs twice a day ([times](architecture.md#the-ingestion-path-end-to-end)). Transient source errors are retried: 4 attempts, with a 180 s wait budget per importer call.
-Failure handling per step is in [failure modes](failure-modes.md) and the [architecture reference](architecture.md).
-The limits at company size are in [sync path at company size](non-functional-requirements.md#sync-path-at-company-size).
-The `project` metadata budget and the 48-hour index warning are in the [non-functional requirements](non-functional-requirements.md).
+A failed sync step must not leave the documents stale or half-written. The sync runs twice a day ([times](architecture.md#the-ingestion-path-end-to-end)), and it retries transient source errors in 4 attempts, with a 180 s wait budget per importer call. Failure handling per step is in [failure modes](failure-modes.md) and the [architecture reference](architecture.md). The limits at company size are in [sync path at company size](non-functional-requirements.md#sync-path-at-company-size). The `project` metadata budget and the 48-hour index warning are in the [non-functional requirements](non-functional-requirements.md).
 
 2 live checks in dev, run against the source mock, show that a failure stays inside 1 source or 1 job:
 
@@ -279,7 +266,7 @@ The `project` metadata budget and the 48-hour index warning are in the [non-func
 | L2 | 1 source fails | Each source runs in its own `ImportSource` execution, so a GitLab failure cannot affect Confluence. An architecture test proves the separation. In the dev test with the source mock, GitLab failed and Confluence succeeded. | `infra/constructs/import-source-construct.ts` |
 | L1 | A job ends half-way | `IndexSource` writes the last complete sync and `partial` and deletes the source lock only after a clean job on a complete import. It does this in 1 DynamoDB transaction. The dev test with the source mock passed. | `ingestion/aws/source-lock.ts`, `ingestion/handlers/finalise-index.ts` |
 
-The sync uses no webhook:
+The sync uses no webhook, for 2 reasons:
 
 - With a twice-daily sync, a webhook adds a public route and a GitLab Premium dependency, and no speed.
 - No AWS service has a GitLab connector, so the GitLab importer stays.

@@ -1,11 +1,13 @@
 # Languages and dependencies
 
-This page lists packages and the 2 primary implementation languages. It also says why we use them and the rule
-for a new dependency. For the path a question takes through the code, read the [code tour](code-tour.md).
+This page lists the packages we use and the 2 primary implementation languages. It also explains why we chose those languages and
+which rule governs a new dependency. For the path a question takes through the code, read the [code tour](code-tour.md).
 
-Check the lock files before changing a package. Follow the owner approval rule for a new dependency.
+Before we change a package, we check the lock files. For a new dependency, we follow the owner approval rule.
 
 ## 2 languages
+
+We write almost everything in TypeScript, and we use Python only for the offline evaluation suite and the docs builder. No Lambda runs Python.
 
 | Language | Where | Runtime |
 |---|---|---|
@@ -13,6 +15,8 @@ Check the lock files before changing a package. Follow the owner approval rule f
 | Python | The offline evaluation suite (`eval/`) and the docs builder (`requirements-docs.txt`). No Lambda runs Python | Python 3.14 (`.python-version`) |
 
 ### Why these 2 languages
+
+TypeScript carries the system because the contracts between the API, the infrastructure and the Lambda live in one language, and the compiler and the checks can enforce them there. The table gives each reason, and the Proof column names the code that shows it.
 
 | Language | Reason | Proof |
 |---|---|---|
@@ -24,6 +28,8 @@ Check the lock files before changing a package. Follow the owner approval rule f
 
 ### The cost of 2 languages
 
+Two languages mean 2 toolchains and 2 test runners, and we handle each cost with a script or a checkpoint.
+
 | Cost | What handles it |
 |---|---|
 | 2 toolchains: Node.js with pnpm, and Python | `./scripts/toolchain-check.sh` checks both and prints the fix for each failure. It reads `.nvmrc`, `packageManager` in `package.json`, `.python-version` and `requirements-docs.txt`. |
@@ -31,18 +37,19 @@ Check the lock files before changing a package. Follow the owner approval rule f
 
 ### The rule for a new dependency
 
-AGENTS.md rule 11 (ADR-0014): a library or framework earns its place when it removes more code than it
-adds. No framework is banned by name. A new dependency needs the owner's approval.
+A library or framework earns its place when it removes more code than it adds. We do not ban any framework by name. A new dependency needs the owner's approval.
+
+Where it lives: rule 11 in `AGENTS.md`, and ADR-0014.
 
 ## Install roots
 
-Every package this repo declares, why it is here, and what the lock files resolve.
-Grounded in: `package.json`, `pnpm-lock.yaml`, `frontend/package.json`,
+This section lists every package the repo declares, why it is here, and which version the lock files resolve.
+The facts come from: `package.json`, `pnpm-lock.yaml`, `frontend/package.json`,
 `frontend/pnpm-lock.yaml`, `frontend/packages/*/package.json`,
 `requirements-docs.txt`, `tsconfig.json`, `vitest.config.ts`,
 `eslint.config.mjs`, `cdk.json`, `mkdocs.yml` (the Zensical-compatible configuration), `.gitlab-ci.yml`.
 
-The repo has **2 independent pnpm install roots**. Each has its own manifest, lock file and
+The repo has **2 independent pnpm install roots**, and each has its own manifest, lock file and
 `pnpm install --frozen-lockfile` run:
 
 ```mermaid
@@ -58,10 +65,8 @@ flowchart TD
 | `package.json` | `pnpm-lock.yaml` | Backend (`src/`) + CDK infra (`infra/`) |
 | `frontend/package.json` + `frontend/pnpm-workspace.yaml` | `frontend/pnpm-lock.yaml` | Both Backstage plugins (`packages/*`) |
 
-The repo also has **1 Python requirements file**. It is a **pip input, not a pnpm root**:
-
-- No `pnpm install` reads them.
-- It has no lock file. It pins by `==` in the requirements file itself.
+The repo also has **1 Python requirements file**. It is a **pip input, not a pnpm root**, so no `pnpm install` reads it.
+It has no lock file, and it pins each package by `==` in the requirements file itself.
 
 | Requirements file | Lockfile | Installed by | What it serves |
 |---|---|---|---|
@@ -70,6 +75,8 @@ The repo also has **1 Python requirements file**. It is a **pip input, not a pnp
 ---
 
 ## Toolchain
+
+The toolchain table shows which tool we use for each concern, which version it resolves to, and where the choice is declared.
 
 | Concern | Choice | Declared in |
 |---|---|---|
@@ -90,9 +97,9 @@ The repo also has **1 Python requirements file**. It is a **pip input, not a pnp
 
 ## Backend / infra — runtime dependencies (`package.json` → `dependencies`)
 
-6 packages. 5 resolve to 3.1170.0; `@aws-sdk/client-s3vectors` resolves to 3.1177.0. The Node Lambdas **bundle** them
-(`bundling: { externalModules: [] }`) instead of the runtime's built-in SDK. This is deliberate: the
-functions run the pinned SDK version, not the runtime's.
+The runtime dependencies are 6 packages. 5 resolve to 3.1170.0, and `@aws-sdk/client-s3vectors` resolves to 3.1177.0.
+The Node Lambdas **bundle** these packages instead of using the runtime's built-in SDK. We do this on purpose, so that the
+functions run the pinned SDK version and not the runtime's. The setting is `bundling: { externalModules: [] }`.
 
 | Package | Range | Resolved | Why it's here |
 |---|---|---|---|
@@ -104,6 +111,8 @@ functions run the pinned SDK version, not the runtime's.
 | `@aws-sdk/client-s3vectors` | `^3.1177.0` | 3.1177.0 | `QueryVectors` for hybrid search (`src/implementations/s3vectors/{client,hybrid-retrieval}.ts`); `GetIndex` for the index-mode check of `deploy:review` (`scripts/deploy-production.ts` `indexModeVerdict`). |
 
 ## Backend / infra — dev dependencies
+
+The dev dependencies build, test and lint the backend and the CDK stacks.
 
 | Package | Range | Resolved | Why it's here |
 |---|---|---|---|
@@ -123,14 +132,14 @@ functions run the pinned SDK version, not the runtime's.
 
 ## Frontend workspace (`frontend/`)
 
-Root manifest declares the workspace `packages/*` (the 2 Backstage plugins) and
+The frontend has its own workspace, and its root manifest declares the workspace `packages/*` (the 2 Backstage plugins) and
 dev-deps `typescript ^5.5.4` (→ 5.9.3), `vitest ^2.1.9` (→ 2.1.9), `eslint ^9.39.5`,
 `typescript-eslint ^8.70.1`, `eslint-plugin-jsx-a11y ^6.10.2` and `eslint-plugin-react-hooks ^5.2.0`
 (`pnpm run lint`, `frontend/eslint.config.mjs`).
 
 ### Backstage frontend plugin (`frontend/packages/backstage-plugin-rag`)
-`@internal/plugin-rag`: the chat widget. Its `src/chat/` folder holds the API client, the `/query` and `/feedback`
-contract types and the `<RagChat>` component. It calls the backend plugin, not the RAG API.
+`@internal/plugin-rag` is the chat widget. It holds the API client, the contract types for `/query` and `/feedback`, and the `<RagChat>` component in its `src/chat/` folder.
+It calls the backend plugin, not the RAG API.
 
 | Package | Range | Resolved | Why |
 |---|---|---|---|
@@ -144,8 +153,9 @@ contract types and the `<RagChat>` component. It calls the backend plugin, not t
 | `typescript`, `vitest`, `@types/react`, `@types/react-dom` (dev) | - | 5.9.3, 2.1.9, 18.3.31, 18.3.7 | Build + test |
 
 ### Backstage backend plugin (`frontend/packages/backstage-plugin-rag-backend`)
-`@internal/plugin-rag-backend`: `POST /query` and `POST /feedback` behind Backstage sign-in. It
-forwards to the RAG API with a hashed `x-rag-user` and, when configured, the shared secret. The header logic is in `frontend/packages/backstage-plugin-rag-backend/src/router.ts`.
+`@internal/plugin-rag-backend` serves `POST /query` and `POST /feedback` behind Backstage sign-in. It
+forwards each request to the RAG API with a hashed `x-rag-user` and, when configured, the shared secret.
+The header logic is in `frontend/packages/backstage-plugin-rag-backend/src/router.ts`.
 
 | Package | Range | Why |
 |---|---|---|
@@ -161,13 +171,15 @@ forwards to the RAG API with a hashed `x-rag-user` and, when configured, the sha
 |---|---|---|
 | `zensical` | `==0.1.4` | Static site generator for `docs/` → `site/`; includes the classic Material-compatible theme and Markdown extensions |
 
-Install with `python3 -m pip install -r requirements-docs.txt`, which is what CI's `documentation`
-job does. Note `mkdocs.yml` sets `theme.font: false` and vendors fonts + mermaid locally so the
+We install it with `python3 -m pip install -r requirements-docs.txt`, which is what the `documentation`
+job in CI does. In addition, `mkdocs.yml` sets `theme.font: false`, and we vendor the fonts and mermaid locally so the
 site renders offline.
 
 ---
 
 ## Vendored (not package-managed) third-party code
+
+We copy 2 third-party assets into the repo, because the docs must render offline and behind a firewall.
 
 | Asset | Version | Why vendored |
 |---|---|---|
@@ -178,47 +190,62 @@ site renders offline.
 
 ## Risk notes
 
-These are the reviewer's judgement (INFERRED). High means a change can lose data or break production. Medium means a version mismatch can break a build. Low means upkeep only.
+These notes are the reviewer's judgement (INFERRED). High means a change can lose data or break production. Medium means a version mismatch can break a build. Low means upkeep only.
 
 ### 1. S3 Vectors is L1-only (High)
 
-S3 Vectors is the production vector store. CDK has no L2 construct for it, so `infra/constructs/s3-vectors-kb-construct.ts` uses raw `CfnVectorBucket` and `CfnIndex`.
-CDK makes no checks on them. Chunking cannot change after the data source exists. A change to `nonFilterableMetadataKeys` replaces the index.
-This is the highest-impact dependency in the repo. Mitigation: the list of settings that cannot change in place, in root `AGENTS.md`.
+S3 Vectors is the production vector store. CDK has no L2 construct for it, so we use the raw L1 resources for the vector bucket and the index, and CDK makes no checks on them.
+As a result, chunking cannot change after the data source exists, and a change to the non-filterable metadata keys replaces the index.
+This is the highest-impact dependency in the repo.
+
+Mitigation: the list of settings that cannot change in place, in root `AGENTS.md`.
+Where it lives: `infra/constructs/s3-vectors-kb-construct.ts` (`CfnVectorBucket`, `CfnIndex`, `nonFilterableMetadataKeys`).
 
 ### 2. Material-UI v4 in the Backstage plugin (Medium)
 
-`@material-ui/core 4.12.4` and `@material-ui/icons 4.11.3` are the legacy v4 line. The targeted Backstage version forces this choice.
-That part of the frontend uses an unmaintained UI toolkit. Mitigation: review row FE-10 (replace after FE-4).
+The plugin uses the legacy v4 line of Material-UI (`@material-ui/core 4.12.4` and `@material-ui/icons 4.11.3`), because the targeted Backstage version forces this choice.
+As a result, that part of the frontend uses an unmaintained UI toolkit.
+
+Mitigation: review row FE-10 (replace after FE-4).
 
 ### 3. Node 24 for build and run (Low)
 
-CI builds on `node:24`, the frontend floor is `>=24`, and every Node Lambda uses `NODEJS_24_X`. Bundling runs on the CI or laptop Node.
-A Node API that the Lambda runtime lacks fails at cold start, not in `pnpm run check`. Mitigation: the same major version everywhere.
+CI builds on the `node:24` image, the frontend floor is `>=24`, and every Node Lambda runs Node 24. Bundling runs on the CI or laptop Node.
+Therefore a Node API that the Lambda runtime lacks fails at cold start, not in `pnpm run check`.
+
+Mitigation: the same major version everywhere.
+Where it lives: `.gitlab-ci.yml`, `frontend/package.json` (`engines.node`), `Runtime.NODEJS_24_X` (`NODEJS_24_X`).
 
 ### 4. The frontend has older tooling than the root (Low)
 
-The root has `vitest 5.1.1` and TypeScript 6.0.3. The frontend has `vitest 2.1.9` and TypeScript 5.9.3. The frontend upgrade is not done. Mitigation: review row FE-8.
+The root has `vitest 5.1.1` and TypeScript 6.0.3, while the frontend has `vitest 2.1.9` and TypeScript 5.9.3. The frontend upgrade is not done.
+
+Mitigation: review row FE-8.
 
 ### 5. Every Node Lambda bundles its own AWS SDK (Low)
 
-`bundling: { externalModules: [] }` is set on the query Lambda, the Budget watcher, the eval runner and the 6 ingestion Lambdas (`ingestionFunction`). The pinned `@aws-sdk/*` clients go into each artifact.
-The artifacts are larger. An AWS SDK CVE needs a redeploy of every function, not only a runtime rollover. This is deliberate: the functions run the pinned SDK version.
+The query Lambda, the Budget watcher, the eval runner and the 6 ingestion Lambdas bundle the pinned `@aws-sdk/*` clients into each artifact.
+As a result, the artifacts are larger, and an AWS SDK CVE needs a redeploy of every function, not only a runtime rollover. We accept this on purpose, because the functions run the pinned SDK version.
+
+Where it lives: `bundling: { externalModules: [] }`, set on each of these functions (`ingestionFunction` for the ingestion Lambdas).
 
 ### 6. Vendored Mermaid has no dependency tracking (Low)
 
-A 3.4 MB minified bundle sits in `docs/javascripts/`, and the vendored woff2 fonts are the same. `pnpm audit` and Dependabot-style tools cannot see them.
-A refresh is a manual re-vendor. This is acceptable for an internal docs site.
+A 3.4 MB minified bundle sits in `docs/javascripts/`, and the vendored woff2 fonts are the same. Therefore `pnpm audit` and Dependabot-style tools cannot see them.
+A refresh is a manual re-vendor, which is acceptable for an internal docs site.
 
 ### 7. The root lint is thin (Low)
 
-`typescript-eslint` is installed, but the root `eslint.config.mjs` sets `rules: {}` for `**/*.ts`. The only enforced rule is the ban on AWS imports in core.
-Root lint excludes `frontend/**`. `frontend/` has its own ESLint 9 config with the `jsx-a11y` and `react-hooks` plugins.
-Mitigation: `tests/architecture/no-aws-in-core.architecture.test.ts`.
+`typescript-eslint` is installed, but the root ESLint config sets no rules for TypeScript files. The only enforced rule is the ban on AWS imports in core.
+Root lint excludes `frontend/**`, and `frontend/` has its own ESLint 9 config with the `jsx-a11y` and `react-hooks` plugins.
+
+Mitigation: an architecture test.
+Where it lives: `eslint.config.mjs` (`rules: {}` for `**/*.ts`), `tests/architecture/no-aws-in-core.architecture.test.ts`.
 
 ### 8. XSS safety of the answer is a dependency default (High)
 
-`AnswerView` renders the model's answer with `react-markdown` (`10.1.0`, exact). The answer comes from employee-written documents. `react-markdown` escapes raw HTML unless a plugin turns it back on.
+The `AnswerView` component renders the model's answer with `react-markdown` (`10.1.0`, exact). The answer comes from employee-written documents, and `react-markdown` escapes raw HTML unless a plugin turns it back on.
 `frontend/**/src` has no `rehype-raw`, no `dangerouslySetInnerHTML` and no `skipHtml` override.
 Adding `rehype-raw` would turn a malicious corpus document into script in a colleague's browser: a stored XSS from a 1-line dependency change.
+
 Mitigation: review notes. No test covers this.

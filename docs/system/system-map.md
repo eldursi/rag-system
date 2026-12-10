@@ -10,50 +10,68 @@ Paths in backticks are repo-relative code paths. Pages under `docs/` are links.
 
 ## Read this first: access and status
 
-**The API has no authentication by default.** Context `apiProtection` has 2 modes. The default, `none`, is an
-owner-accepted risk ([ADR-0019](../adr/0019-public-unauthenticated-query-api-no-ip-allowlist.md)).
-`deployment/production.json` does not set the mode, so production also runs in mode `none`. In that mode anyone with
-the API URL can read the indexed corpus through the answers. Whoever holds a session id can continue that
-conversation. The risk is acceptable only because the corpus holds employee-readable content only
-([ADR-0010](../adr/0010-index-only-employee-readable-corpus.md)).
+**The API has no authentication by default.** The API has 2 protection modes, and the default mode is an owner-accepted
+risk. The production settings file does not set the mode, so production also runs in the default mode. In that mode
+anyone with the API URL can read the indexed corpus through the answers, and whoever holds a session id can continue
+that conversation. We accept the risk only because the corpus holds employee-readable content only.
 
-Mode `secret-header` ([ADR-0020](../adr/0020-api-protection-modes-none-and-secret-header.md)) accepts only requests
-with a shared secret header from the Backstage backend. Both modes are explained in
-[architecture.md, API protection modes](architecture.md#api-protection-modes). Setup is in `DEPLOYER.md`.
+The second mode accepts only requests that carry a shared secret header from the Backstage backend. The architecture
+page explains both modes, and the deployer guide describes the setup.
+
+| What | Exact name |
+|---|---|
+| Setting that picks the mode | context `apiProtection`, modes `none` (default) and `secret-header` |
+| Production settings file | `deployment/production.json` |
+| Decision to accept the risk | [ADR-0019](../adr/0019-public-unauthenticated-query-api-no-ip-allowlist.md) |
+| Why employee-readable content only | [ADR-0010](../adr/0010-index-only-employee-readable-corpus.md) |
+| The shared secret header mode | [ADR-0020](../adr/0020-api-protection-modes-none-and-secret-header.md) |
+| Both modes explained | [architecture.md, API protection modes](architecture.md#api-protection-modes) |
+| Setup | `DEPLOYER.md` |
 
 **Status.** The 2 stacks run in the dev account (see below). Production is not deployed, and the GitLab CI pipeline
-has not run. `deployment/production.json` still holds placeholder values.
+has not run. The production settings file still holds placeholder values.
 
 ## Where it runs
 
 This is the only dev status block. Other pages link here and do not repeat it.
 
-- Dev account: both stacks are deployed in the cutover order
-  ([dynamodb-cutover.md](../archive/dynamodb-cutover.md), archived): `RagRetrievalStack` first, then `RagIngestionStack`. The
-  feedback email Pipe ([D-270](../decision-log.md#d-270)) is deployed. Only the 3 DynamoDB tables
-  exist ([D-268](../decision-log.md#d-268)).
-- Dev imports from the source mock (context `sourceMock=true`, `gitlabProjects=meridian/handbook`,
-  `confluenceSpaces=ENG`), not from a real GitLab or Confluence. Both schedules are `DISABLED`; a person starts each
-  sync by hand.
-- Dev answer path: Converse, the only path ([D-203](../decision-log.md#d-203)). Retrieval is hybrid
-  ([D-235](../decision-log.md#d-235)), with no reranker.
-- Proven in dev: a question, a guardrail block and an unknown session answer as designed. A follow-up answers in
-  context with a citation ([D-205](../decision-log.md#d-205)).
-- Proven in dev ([D-268](../decision-log.md#d-268)): the daily counter, a stored follow-up, a new session
-  after expiry, the daily cap, the Spend stop, the Content pause and a stale source record. Open: 1 follow-up that
-  needs the earlier turn was refused by grounding; the cause is not known.
-- Also in dev: the REGIONAL API with TLS 1.2 or 1.3 and access mode `BASIC`, and the feedback email Pipe
-  `FeedbackNotify`. In a dev test, 6 thumbs-down reports gave 6 emails and an empty DLQ ([D-270](../decision-log.md#d-270)).
-- Dev sync: the ImportSource and IndexSource design of [D-265](../decision-log.md#d-265) runs on the source mock.
-  The 6 ingestion Lambdas are the TypeScript ingestion on Node.js 24, with 1 state file per project or
-  space ([ADR-0026](../adr/0026-ingestion-state-one-file-per-scope.md)). Every ticket 19 scenario passed
-  on dev, except a live DynamoDB throttle in acceptance, which could not be forced ([D-285](../decision-log.md#d-285)).
-  1 run read a real public gitlab.com project (`pages/plain-html`, no token); no sync has read a real Confluence.
-- Alarm email: proven in dev, with the ops topic policy that lets CloudWatch alarms publish
-  ([D-285](../decision-log.md#d-285)). Not yet proven in dev: tagged spend in Cost Explorer (the `project` cost tag is
-  active).
-- Dev daily cap: 40 questions, the code default (`DEFAULT_DAILY_CAP`, `contracts/query-settings.ts`). A plain redeploy
-  keeps 40. Production cap: 125 (`deployment/production.json`).
+In dev we deployed both stacks in the cutover order, retrieval first and then ingestion. The feedback email pipe is
+deployed, and only the 3 DynamoDB tables exist. Dev imports from the source mock, not from a real GitLab or Confluence,
+and both schedules are `DISABLED`, so a person starts each sync by hand.
+
+Answers take 1 path in dev, the Bedrock Converse call. Retrieval is hybrid, with no reranker. We proved in dev that a
+question, a guardrail block and an unknown session answer as designed, and that a follow-up answers in context with a
+citation. We also proved the daily counter, a stored follow-up, a new session after expiry, the daily cap, the Spend stop,
+the Content pause and a stale source record. One item is open: 1 follow-up that needs the earlier turn was refused by
+grounding, and the cause is not known.
+
+Dev also runs the REGIONAL API with TLS 1.2 or 1.3 and access mode `BASIC`, and the feedback email pipe. In a dev test,
+6 thumbs-down reports gave 6 emails and an empty DLQ.
+
+The sync design runs on the source mock. Its 6 ingestion Lambdas are the TypeScript ingestion on Node.js 24, with 1 state
+file per project or space. Every ticket 19 scenario passed on dev, except a live DynamoDB throttle in acceptance, which
+could not be forced. 1 run read a real public gitlab.com project (`pages/plain-html`, no token), and no sync has read a
+real Confluence.
+
+The alarm email is proven in dev, with the ops topic policy that lets CloudWatch alarms publish. Tagged spend in Cost
+Explorer is not yet proven in dev, although the `project` cost tag is active. The dev daily cap is 40 questions, the code
+default, and a plain redeploy keeps 40. The production cap is 125.
+
+| What | Exact name |
+|---|---|
+| Cutover order | `RagRetrievalStack`, then `RagIngestionStack` ([dynamodb-cutover.md](../archive/dynamodb-cutover.md), archived) |
+| Feedback email pipe, its dev test | `FeedbackNotify` ([D-270](../decision-log.md#d-270)) |
+| The 3 DynamoDB tables, the proven checks | [D-268](../decision-log.md#d-268) |
+| Source mock settings | context `sourceMock=true`, `gitlabProjects=meridian/handbook`, `confluenceSpaces=ENG` |
+| Converse as the only answer path | [D-203](../decision-log.md#d-203) |
+| Hybrid retrieval | [D-235](../decision-log.md#d-235) |
+| Follow-up in context with a citation | [D-205](../decision-log.md#d-205) |
+| ImportSource and IndexSource design | [D-265](../decision-log.md#d-265) |
+| State file per project or space | [ADR-0026](../adr/0026-ingestion-state-one-file-per-scope.md) |
+| Ticket 19 result, alarm email, ops topic policy | [D-285](../decision-log.md#d-285) |
+| Daily cap default | `DEFAULT_DAILY_CAP` in `contracts/query-settings.ts` |
+| Production cap | `deployment/production.json` |
+
 
 ## The 2 parts
 
@@ -61,8 +79,8 @@ This is the only dev status block. Other pages link here and do not repeat it.
 
 [View the steps](../assets/slides/phases.gif)
 
-The system has 2 parts. **Ingestion** copies configured documents into the Corpus bucket and keeps the index up to
-date. **Answering** takes a question and returns an answer or a Refusal. The 2 parts fail and deploy apart.
+The system has 2 parts that fail and deploy apart. **Ingestion** copies configured documents into the Corpus bucket and
+keeps the index up to date. **Answering** takes a question and returns an answer or a Refusal.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 50, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -94,7 +112,7 @@ flowchart TD
 
 ## Stacks
 
-The CDK entry point is `infra/app.ts` `buildApp`. Every stack deploys to eu-west-1.
+The CDK app builds every stack, and every stack deploys to eu-west-1.
 
 | Stack | Owns | Entry point |
 |---|---|---|
@@ -102,14 +120,16 @@ The CDK entry point is `infra/app.ts` `buildApp`. Every stack deploys to eu-west
 | `RagRetrievalStack` | API Gateway, query Lambda, guardrails, model profiles, feedback and conversation tables, audit log group, dashboard, alarms, budgets, feedback email | `infra/retrieval-stack.ts` |
 | `RagDocsStack` | This site on CloudFront and S3, only with `--context docsStack=true` | `infra/web-stack.ts` |
 
-`RagRetrievalStack` depends on `RagIngestionStack` in 1 direction only. There is no chat UI stack: the chat runs only
-inside Backstage. The full resource list is in [architecture.md](architecture.md), section 3.3 and section 5.
+The answering stack depends on the ingestion stack in 1 direction only. There is no chat UI stack, because the chat
+runs only inside Backstage. Section 3.3 and section 5 of [architecture.md](architecture.md) list every resource.
+
+The CDK entry point is `infra/app.ts` `buildApp`.
 
 ## The 3 paths
 
 ### Path 1: Question
 
-A question goes through these steps. [code-tour.md](code-tour.md) follows them through the code.
+A question travels from the Backstage chat to an answer in 6 steps. [code-tour.md](code-tour.md) follows them through the code.
 
 1. The Backstage chat widget sends the question to the Backstage backend plugin.
 2. The backend plugin adds the user headers, applies per-user limits and calls API Gateway `POST /query`.
@@ -143,14 +163,13 @@ flowchart TD
   FN --> SNS
 ```
 
-Read next: [architecture.md](architecture.md) section 4 (the RAG stages) and
-[The question path, end to end](architecture.md#the-question-path-end-to-end);
-[failure-modes.md](failure-modes.md).
+For the detail, read section 4 (the RAG stages) of [architecture.md](architecture.md) and its
+[question path, end to end](architecture.md#the-question-path-end-to-end), then [failure-modes.md](failure-modes.md).
 
 ### Path 2: Sync
 
-The sync copies configured pages into S3, then indexes them. It exists only when at least 1 source is configured. It
-runs in dev on the source mock, not yet in production. Each source runs on its own:
+The sync copies the configured pages into S3 and then indexes them, so it exists only when at least 1 source is
+configured. It runs in dev on the source mock and not yet in production. Each source runs on its own, in these steps:
 
 1. A schedule starts 1 ImportSource execution per source at 03:00 and 12:00 UTC.
 2. ImportSource takes the source lock, or skips this run.
@@ -161,9 +180,9 @@ runs in dev on the source mock, not yet in production. Each source runs on its o
 7. IndexSource starts 1 Knowledge Base ingestion job and waits for it.
 8. A clean job after a complete import commits the last complete sync and releases the source lock.
 
-A failed run sends 1 email to `OpsAlerts`. The full story, with resume, failure endings, recovery and limits, is in
-[The ingestion path, end to end](architecture.md#the-ingestion-path-end-to-end). The state diagrams are in
-[diagrams.md](diagrams.md) section 6.
+A failed run sends 1 email to the ops topic. [The ingestion path, end to end](architecture.md#the-ingestion-path-end-to-end)
+holds the full story, with resume, failure endings, recovery and limits, and section 6 of [diagrams.md](diagrams.md)
+holds the state diagrams.
 
 ```mermaid
 flowchart TD
@@ -196,18 +215,26 @@ flowchart TD
 
 ### Path 3: Ops
 
-The ops path tells the Owner when something breaks, and stops spend at the money limit.
+### Path 3: Ops
 
-- CloudWatch alarms publish to the SNS topic `OpsAlerts`. Each alarm and its first action are in
-  [RUNBOOK.md](../RUNBOOK.md).
-- The monthly budget at 100 % starts the Budget watcher, which sets the Spend stop. The cost guard then answers 429
-  until a person clears it. Why, and the values: [alternatives-and-cost.md](alternatives-and-cost.md) and `DEPLOYER.md`.
+The ops path tells the Owner when something breaks, and it stops spend at the money limit.
+
+- CloudWatch alarms publish to the ops topic. [RUNBOOK.md](../RUNBOOK.md) lists each alarm and its first action.
+- When the monthly budget reaches 100 %, it starts the Budget watcher, which sets the Spend stop.
+- Then the cost guard answers 429 until a person clears the Spend stop.
 - The freshness alarm of each source fires after 22 h with no new last complete sync.
-- A thumbs-down passes the Pipe `FeedbackNotify`, which sends 1 email per report to `OpsAlerts`.
-- An optional schedule runs the Evaluation set through `/query` (context `evalSchedule`).
+- A thumbs-down passes a pipe that sends 1 email per report to the ops topic.
+- An optional schedule runs the Evaluation set through `/query`.
 
-Read next: [RUNBOOK.md](../RUNBOOK.md), [failure-modes.md](failure-modes.md),
-[architecture.md, CloudWatch alarms](architecture.md#cloudwatch-alarms), [diagrams.md](diagrams.md) section 7.
+| What | Exact name |
+|---|---|
+| Ops topic | SNS topic `OpsAlerts` |
+| Feedback pipe | `FeedbackNotify` |
+| Evaluation schedule setting | context `evalSchedule` |
+| Why the Spend stop, and the values | [alternatives-and-cost.md](alternatives-and-cost.md), `DEPLOYER.md` |
+
+For more, read [RUNBOOK.md](../RUNBOOK.md), [failure-modes.md](failure-modes.md),
+[architecture.md, CloudWatch alarms](architecture.md#cloudwatch-alarms) and section 7 of [diagrams.md](diagrams.md).
 
 ## Design choices
 
@@ -235,20 +262,31 @@ content to check. Model calls are metered by token; the budget still needs a rea
 
 ## Risks and open items
 
-- **Access.** Mode `none`, as stated at the top of this page.
+This list names the risks and open items we know today.
+
+- **Access.** The default mode `none` applies, as stated at the top of this page.
 - **Data governance.** The audit log keeps the raw question and the source IP. Deletion is by automatic expiry, and
-  only the Owner's AWS role reads the audit logs, feedback table and Corpus bucket (D-236). A project or space stays
-  indexed while it is configured for import (D-269). See the
-  [data-flow inventory](data-flow-inventory.md) for the remaining constraints.
+  only the Owner's AWS role reads the audit logs, feedback table and Corpus bucket. A project or space stays
+  indexed while it is configured for import. The [data-flow inventory](data-flow-inventory.md) lists the remaining
+  constraints.
 - **Accuracy on the real corpus is unproven.** The Evaluation set has 28 starter cases over the sample corpus. The
-  Deployer builds the real-corpus Evaluation set after the first sync (`DEPLOYER.md` section 5, check 8; D-226). The
-  owner then sets the pass marks. The reranker is on: 100 candidates, top 20 to the model ([D-289](../decision-log.md#d-289)).
-- **Cost.** Model token rates are estimates until the first real bill (ticket 02).
+  Deployer builds the real-corpus Evaluation set after the first sync, and the owner then sets the pass marks. The
+  reranker is on, with 100 candidates and the top 20 going to the model.
+- **Cost.** Model token rates are estimates until the first real bill.
 - **Production.** The destination account needs model access, configured sources, a protected GitLab CI run,
-  Backstage-host proof and the operational drills. The live KB lifecycle must be proven again there (ticket 00f).
+  Backstage-host proof and the operational drills. We must prove the live KB lifecycle again there.
 - **Lock-in and black-box tuning.** The managed service owns chunking, embedding and indexing. The Corpus bucket and
-  the generation interface reduce the lock-in. The guardrails and the steps in the audit record give
-  control around the box.
+  the generation interface reduce the lock-in, and the guardrails and the steps in the audit record give control
+  around the box.
+
+| What | Exact name |
+|---|---|
+| Data governance decisions | [D-236](../decision-log.md#d-236), [D-269](../decision-log.md#d-269) |
+| Real-corpus Evaluation set | `DEPLOYER.md` section 5, check 8; [D-226](../decision-log.md#d-226) |
+| Reranker setting | [D-289](../decision-log.md#d-289) |
+| Token rate estimates | ticket 02 |
+| Live KB lifecycle in production | ticket 00f |
+
 
 ## Where to read next
 

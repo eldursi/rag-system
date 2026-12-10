@@ -1,8 +1,6 @@
 # System diagrams
 
-This page holds all diagrams of the system, drawn from the code. [architecture.md](architecture.md) cites the code by
-file and symbol. The diagrams show the 2 stacks `RagIngestionStack` and `RagRetrievalStack`. The [system map](system-map.md#where-it-runs) lists what runs in
-the dev account.
+This page holds all diagrams of the system, drawn from the code. They show the 2 stacks, `RagIngestionStack` and `RagRetrievalStack`. We cite the code by file and symbol in [architecture.md](architecture.md), and the [system map](system-map.md#where-it-runs) lists what runs in the dev account.
 
 **New to the system? Read the diagrams in this order:**
 
@@ -41,9 +39,7 @@ These diagrams show the CDK and runtime design. They do not prove which resource
 
 Scroll horizontally or open the image to read the diagram.
 
-The picture has 3 parts, drawn from `infra/app.ts`, `infra/ingestion-stack.ts` and `infra/retrieval-stack.ts`.
-The regional stacks are in eu-west-1. EU inference profiles can route model calls to other EU Regions.
-The optional Rerank call runs in eu-central-1. Section 2 shows the resources in more detail.
+The picture has 3 parts. The regional stacks are in eu-west-1, and EU inference profiles can route model calls to other EU Regions. The optional Rerank call runs in eu-central-1. Section 2 shows the resources in more detail.
 
 **Part 1 of 3 - a question (`RagRetrievalStack`).** The 1 answer path is Converse with hybrid
 search.
@@ -79,24 +75,17 @@ flowchart TD
     QFN -->|"1 audit record"| AUD
 ```
 
-**Part 2 of 3 - the sync (`RagIngestionStack`).** The sync machines and the queue exist only when at least 1
-source is configured (context `gitlabProjects` or `confluenceSpaces`). Each source has its own schedule and its
-own **ImportSource** execution. The 2 executions share no step, and neither waits for the other. After a safe import,
-a source sends 1 index request to 1 shared queue. A consumer Lambda then starts 1 **IndexSource** run, which indexes
-the source. A scheduled import skips while a running import or an active indexing job of its source holds the source lock.
+**Part 2 of 3 - the sync (`RagIngestionStack`).** The sync machines and the queue exist only when at least 1 source is configured. Each source has its own schedule and its own **ImportSource** execution, and the 2 executions share no step, so neither waits for the other. After a safe import, a source sends 1 index request to 1 shared queue. A consumer Lambda then starts 1 **IndexSource** run, which indexes the source. A scheduled import skips while a running import or an active indexing job of its source holds the source lock.
 
-Each dashed box is 1 execution. Read each row from left to right: import, store,
-index request, indexing. The DynamoDB box below the rows holds the source lock that passes from ImportSource to IndexSource.
-The orange band marks where failures show: 1 email per failed run, and the freshness alarm per source.
+Each dashed box is 1 execution. Read each row from left to right: import, store, index request, indexing. The DynamoDB box below the rows holds the source lock that passes from ImportSource to IndexSource. The orange band marks where failures show: 1 email per failed run, and the freshness alarm per source.
 
 <div role="region" aria-label="The sync on AWS: 1 ImportSource execution and 1 IndexSource run per source, 1 shared queue, 1 Knowledge Base. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
   <a href="../assets/diagrams/sync-architecture.svg"><img src="../assets/diagrams/sync-architecture.svg" alt="The sync on AWS: 1 ImportSource execution and 1 IndexSource run per source, 1 shared queue, 1 Knowledge Base" style="width: 1900px; max-width: none;"></a>
 </div>
 
-Scroll horizontally or open the image to read the diagram. `docs/assets/diagrams/build_sync_architecture.py` builds the image; [section 6](#6-sync-machines-state-by-state) shows every state.
+Scroll horizontally or open the image to read the diagram. [Section 6](#6-sync-machines-state-by-state) shows every state.
 
-**Part 3 of 3 - alarms, money and the feedback email.** Both stacks publish to 1 SNS topic, `OpsAlerts`,
-created in `RagIngestionStack`.
+**Part 3 of 3 - alarms, money and the feedback email.** Both stacks publish to 1 SNS topic, `OpsAlerts`, which the ingestion stack creates.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 200, "nodeSpacing": 30, "rankSpacing": 40, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -128,13 +117,9 @@ flowchart TD
 
 ## 1. Components and dependency edges
 
-This section shows the hexagonal shape of `src/`: the core in the middle, interfaces around it, and implementations outside. Read the arrows as "depends on".
-**`modules/` points only at `interfaces/`, and only `implementations/` touch AWS**. 1 wiring file names
-implementations (AGENTS.md rule 3): `compose.ts` for the query Lambda (parts 1 to 4).
-`src/modules/interfaces/` holds 8 interface files, all for the query Lambda. The feedback email has no code in `src/`: an EventBridge Pipe sends it. `AnswerGeneration` hides the answer engine. Its 1 production implementation, Converse with hybrid
-retrieval, returns a Draft: the answer text, its Evidence and its steps. A fake returns a
-canned Draft for tests. `compose.ts` reads its settings only
-through `readQuerySettings` (`contracts/query-settings.ts`).
+This section shows the hexagonal shape of `src/`: the core sits in the middle, interfaces surround it, and implementations lie outside. Read the arrows as "depends on". `modules/` points only at `interfaces/`, and only `implementations/` touch AWS. In order to keep that true, 1 wiring file names the implementations, and for the query Lambda that file is `compose.ts` (parts 1 to 4).
+
+The interfaces folder holds 8 interface files, all for the query Lambda. The feedback email has no code in `src/`, because an EventBridge Pipe sends it. `AnswerGeneration` hides the answer engine. Its 1 production implementation, Converse with hybrid retrieval, returns a Draft: the answer text, its Evidence and its steps. A fake returns a canned Draft for tests. The wiring file reads its settings only through 1 function.
 
 **Part 1 of 4 - who depends on whom: the API entry, the wiring file and the application.**
 
@@ -303,27 +288,15 @@ graph LR
 
 ## 2. Deployment
 
-This section shows the AWS resources and the one-way stack dependency. `RagRetrievalStack`
-imports 5 values from `RagIngestionStack`: SystemStateTable
-(source lock and source records, Content pause, Spend stop, counters), the configured source list, the shared OpsAlerts topic, and for hybrid
-search the vector index ARN and the KB's embedding model ARN.
+This section shows the AWS resources and the one-way dependency between the 2 stacks. `RagRetrievalStack` imports 5 values from `RagIngestionStack`: the system state table, which holds the source lock and source records, the Content pause, the Spend stop and the counters; the configured source list; the shared OpsAlerts topic; and, for hybrid search, the vector index ARN and the Knowledge Base's embedding model ARN.
 
-A plain `cdk synth` builds 2 stacks. The context flag `--context docsStack=true` adds `RagDocsStack`.
-The system has no chat-app stack and no console. Every compute unit is Lambda or Step Functions.
+A plain `cdk synth` builds 2 stacks, and a context flag adds the docs stack. The system has no chat-app stack and no console, and every compute unit is Lambda or Step Functions.
 
-The query Lambda's settings come from 1 file, `contracts/query-settings.ts`. `parseQueryContext` reads
-the context, `toQueryLambdaEnv` writes the variables, and a bad value fails synth and cold start with the same message. The embedding model (the model that
-turns text into vectors for search) is context `embeddingModelArn`, default Titan Text Embeddings
-V2. A change replaces the Knowledge Base and needs a full re-ingest (D-22).
+The query Lambda's settings come from 1 file. It reads the context and writes the environment variables, and a bad value fails synth and cold start with the same message. The embedding model (the model that turns text into vectors for search) is set in the context, and the default is Titan Text Embeddings V2. A change replaces the Knowledge Base and needs a full re-ingest.
 
 ### Sync resources
 
-**Part 1 of 11 - the sync machines and the importers.** The 2 sources run as 2 independent ImportSource
-executions of 1 reusable machine definition. IndexSource is 1 reusable definition. The consumer Lambda starts its runs
-from the queue. Each of the 2 lanes has its own schedule, execution, importer and cleanup Lambda. The queue,
-the acceptance Lambda, IndexSource and the Knowledge Base are shared. The resources exist only when context
-`gitlabProjects` or `confluenceSpaces` is set (`infra/ingestion-stack.ts`). A schedule that cannot start ImportSource
-puts the event on `ScheduleDlq` (part 3). Each importer has reserved concurrency `sourceImport.<source>.concurrency`.
+**Part 1 of 11 - the sync machines and the importers.** The 2 sources run as 2 independent ImportSource executions of 1 reusable machine definition, and IndexSource is 1 reusable definition. The consumer Lambda starts its runs from the queue. Each of the 2 lanes has its own schedule, execution, importer and cleanup Lambda, whereas the queue, the acceptance Lambda, IndexSource and the Knowledge Base are shared. The resources exist only when a GitLab project or a Confluence space is configured. A schedule that cannot start ImportSource puts the event on `ScheduleDlq` (part 3). Each importer has its own reserved concurrency, set per source.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -359,8 +332,7 @@ graph TD
     SFI -->|"FinaliseResult"| FIN
 ```
 
-**Part 2 of 11 - what the importers and the Knowledge Base use.** The 2 importer Lambdas
-write the corpus and the state files to S3 and read the source lock before each write. The Knowledge Base reads the 2 indexed prefixes and writes the vectors.
+**Part 2 of 11 - what the importers and the Knowledge Base use.** The 2 importer Lambdas write the corpus and the state files to S3, and they read the source lock before each write. The Knowledge Base reads the 2 indexed prefixes and writes the vectors.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -498,7 +470,7 @@ graph LR
 
 ### Operations and optional resources
 
-**Part 8 of 11 - alarms and observability of the retrieval stack.** The stack has 13 alarms: these 9, `FeedbackNotifyDlqAlarm` in part 9 and the 3 cost alarms in part 10.
+**Part 8 of 11 - alarms and observability of the retrieval stack.** The stack has 13 alarms. Part 8 shows 9 of them, part 9 shows the feedback-notify DLQ alarm, and part 10 shows the 3 cost alarms.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -520,8 +492,7 @@ graph TD
     QFN -.->|"errors, throttles,<br/>p95 duration"| OPS
 ```
 
-**Part 9 of 11 - the feedback email.** Each thumbs-down write becomes 1
-email per report to `OpsAlerts`, with no daily cap (D-270). The query Lambda and `/feedback` do not send it.
+**Part 9 of 11 - the feedback email.** Each thumbs-down write becomes 1 email per report to `OpsAlerts`, with no daily cap. The query Lambda and the feedback endpoint do not send it.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -602,21 +573,13 @@ graph TD
 
 ## 3. Sequence: document ingestion
 
-The 7 parts below follow one scheduled run for one source `n` (`gitlab` or `confluence`). Each schedule starts 1
-**ImportSource** execution with input `{"source":"n"}`. A Distributed Map (a Step Functions state that runs many
-child executions) runs 1 child execution per project or space, and each child calls the importer Lambda, which
-runs the one scope run (`ingestion/core/scope-run.ts`). After a safe import, ImportSource sends 1 index request to the
-shared SQS queue, and a consumer Lambda starts 1 **IndexSource** run. The source lock `lock#n` names the owner,
-`import#<run>` or `index#<run>`, and expires 45,000 s after the import start. A run that finds the source held
-skips it and sends no email. [architecture.md](architecture.md) holds the full design, including the Bedrock
-limit of 1 active ingestion job per Knowledge Base, and [failure-modes.md](failure-modes.md) holds the failure cases.
+The 7 parts below follow one scheduled run for one source, GitLab or Confluence. Each schedule starts 1 **ImportSource** execution, and its input names the source. A Distributed Map (a Step Functions state that runs many child executions) runs 1 child execution per project or space, and each child calls the importer Lambda, which runs the one scope run. After a safe import, ImportSource sends 1 index request to the shared SQS queue, and a consumer Lambda starts 1 **IndexSource** run.
 
-`StartIngestionJob` retries a refused start 3 times, 300 s apart. A start that still fails sends 1 email. The run keeps the source lock while the job of its own data source is active, and releases it otherwise.
+The source lock names its owner, either the import run or the index run, and it expires 45,000 s after the import start. A run that finds the source held skips it and sends no email. [architecture.md](architecture.md) holds the full design, including the Bedrock limit of 1 active ingestion job per Knowledge Base, and [failure-modes.md](failure-modes.md) holds the failure cases.
 
-Withdrawn content stops being cited. The Confluence implementation lists the pages that carry the `deprecated`
-label in each space. When a newer version of a stored document is held back, the scope run sets `deprecated: true`
-in its stored metadata file (the small `.metadata.json` file stored next to each document), and the retrieval
-filter drops that document.
+IndexSource retries a refused start of the ingestion job 3 times, 300 s apart. A start that still fails sends 1 email. The run keeps the source lock while the job of its own data source is active, and releases it otherwise.
+
+Withdrawn content stops being cited. The Confluence implementation lists the pages that carry the deprecated label in each space. When a newer version of a stored document is held back, the scope run marks the document as deprecated in its stored metadata file (the small file stored next to each document), and the retrieval filter drops that document.
 
 **Part 1 of 7 - ImportSource takes the source lock or skips.** `AcquireImport` has 3 endings: the run
 continues, skips with no email, or fails with 1 email when the acceptance Lambda itself fails.
@@ -762,9 +725,9 @@ flowchart TD
   source lock.
 - A listed document that cannot be read makes the import incomplete and sends no email. The request carries
   `importComplete=false`, so the Last complete sync does not move.
-- `deferred` counts removed projects or spaces that cleanup skipped because another call holds a live owner mark. A value over 0 fails the run as `CleanupDeferred` and drains.
-- 1 unreadable project or space keeps its documents (D-74), and the import completes with `partial=true`. When every
-  project or space is unreadable, the import fails with `ListingUnavailable`.
+- Cleanup skips a removed project or space when another call holds a live owner mark, and `deferred` counts those skips. A value over 0 fails the run as `CleanupDeferred` and drains.
+- 1 unreadable project or space keeps its documents, and the import completes with `partial=true`.
+- When every project or space is unreadable, the import fails with `ListingUnavailable`.
 
 **Part 6 of 7 - the consumer starts IndexSource, which takes over the source lock and runs the ingestion job.** The diagram follows
 the run from the queue to the poll loop. The 2 failure notes show which errors end the run at once.
@@ -840,30 +803,24 @@ query Lambda run calls.
 
 [View the steps](../assets/slides/no-agent-loop.gif)
 
-Every Question takes the same answer path:
-Content pause check, cost guard, generate, Answer policy, and one `QueryOutcome`. The
-serving module projects that outcome twice: first the audit record (if that write fails, the request is refused), then the
-response. A stale index still answers and says so in `index`; only the Content pause blocks.
+Every Question takes the same answer path: Content pause check, cost guard, generate, Answer policy, and one `QueryOutcome`. The serving module then projects that outcome twice. First it writes the audit record, and if that write fails, the request is refused. Then it builds the response. A stale index still answers and says so in the `index` field. Only the Content pause blocks.
 
 Key behaviours:
 
 - **Two guardrails, one grounding check.** A guardrail is a Bedrock filter that checks text.
-  The input-output guardrail runs inside the generation call, `Converse` (the question
-  only is guard content).
-  It blocks prompt attacks and harmful questions. It masks 6 types of personal data in the answer. It does not mask names,
-  emails, phones or usernames (an owner choice: fewer false masks).
-  It does no grounding. The grounding check (is the answer supported by the sources?) runs once, in
-  `AnswerPolicy`, so every answer path passes the same check.
+  The input-output guardrail runs inside the generation call, and only the question is guard content.
+  It blocks prompt attacks and harmful questions, and it masks 6 types of personal data in the answer. It does not mask names,
+  emails, phones or usernames, which is an owner choice to get fewer false masks.
+  It does no grounding. The grounding check (is the answer supported by the sources?) runs once, in the
+  Answer policy, so every answer path passes the same check.
 - **Converse with hybrid search, the 1 answer path.** The implementation embeds the question
-  and calls S3 Vectors `QueryVectors` with a vector and a keyword part. It then runs an optional Rerank
+  and queries the vector index with a vector part and a keyword part. It then runs an optional Rerank
   in eu-central-1, then Converse.
-- **Follow-up questions.** A follow-up question sends the `sessionId` of the last answer in the
-  header `x-rag-session-id`. The Conversation module reads the last 6 turns from
-  `ConversationTable`, and `ConverseGeneration` rewrites the question for retrieval. A session expires
-  logically 24 h after its last turn: an expired, missing or invalid `ttl` gives no history and a new session id
-  (D-268). In mode
-  `secret-header` the `sessionId` is signed for the signed-in User (`x-rag-user`); a session id
-  signed for anyone else starts a new Conversation. The audit record keeps only `sessionHash`, a SHA-256 of the id.
+- **Follow-up questions.** A follow-up question sends the session id of the last answer in a request header.
+  The Conversation module reads the last 6 turns from the conversation table, and the generation step rewrites the question for retrieval.
+  A session expires logically 24 h after its last turn, and an expired, missing or invalid `ttl` gives no history and a new session id.
+  In mode `secret-header` the session id is signed for the signed-in User, and a session id
+  signed for anyone else starts a new Conversation. The audit record keeps only a SHA-256 hash of the id.
 
 <div role="region" aria-label="The runtime sequence of one question, from the API to the reply. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
   <a href="../assets/slides/question-path.png"><img src="../assets/slides/question-path.png" alt="The runtime sequence of one question, from the API to the reply" style="width: 1200px; max-width: none;"></a>
@@ -1002,7 +959,7 @@ sequenceDiagram
 ## 5. Data flow: a document becomes a retrievable chunk
 
 This section follows one GitLab Markdown file from its project to the moment a question can
-cite it. Everything before `StartIngestionJob` is code in this repository. Bedrock manages everything after it, and
+cite it. Everything before the ingestion job starts is code in this repository. Bedrock manages everything after it, and
 this repository configures it.
 
 **Part 1 of 3 - the changed file is read and checked.** The importer reads only what changed since the stored cursor.
@@ -1051,7 +1008,7 @@ flowchart TD
     STATE --> REQ --> Q --> IA --> JOB
 ```
 
-**Part 3 of 3 - Bedrock indexes the file and a question can cite it.** Bedrock manages everything after `StartIngestionJob`.
+**Part 3 of 3 - Bedrock indexes the file and a question can cite it.** Bedrock manages everything after the ingestion job starts.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -1076,12 +1033,10 @@ when the index is created, and a change replaces the index. Both are replacement
 
 ## 6. Sync machines, state by state
 
-This section describes the 2 sync state machines. Every box name is a state name in the synthesized definition.
-The AWS console shows the same names: the CDK construct ids are `ImportSource` and `IndexSource`.
+This section describes the 2 sync state machines. Every box name is a state name in the synthesized definition, and the AWS console shows the same names. The CDK construct ids are `ImportSource` and `IndexSource`.
 
-- ImportSource: `infra/constructs/import-source-construct.ts`. 1 execution per source, input `{"source":"n"}`, 12 h
-  timeout. It has 15 top-level states. Its child execution (`infra/constructs/import-batch-steps.ts`) has 5 states.
-- IndexSource: `infra/constructs/index-source-construct.ts`. 1 run per index request, 24 h timeout. It has 10 states.
+- ImportSource runs 1 execution per source. Its input names the source, and it has a 12 h timeout. It has 15 top-level states, and its child execution has 5 states.
+- IndexSource runs 1 run per index request, with a 24 h timeout. It has 10 states.
 
 <div role="region" aria-label="The import phase on AWS: 1 ImportSource execution per source, 1 child per project or space, the S3 corpus and the 3 endings. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
   <a href="../assets/diagrams/sync-import.svg"><img src="../assets/diagrams/sync-import.svg" alt="The import phase on AWS: 1 ImportSource execution per source, 1 child per project or space, the S3 corpus and the 3 endings" style="width: 1900px; max-width: none;"></a>
@@ -1133,8 +1088,7 @@ flowchart TD
 </div>
 
 **IndexSource.** The consumer Lambda starts 1 run per index request. `Finished?` sends an ended job (COMPLETE, FAILED
-or STOPPED) to `FinaliseResult`, then reads its outcome. An error before
-the job exists or a failed save of the job id goes straight to `Notify`, and a start or status error goes to
+or STOPPED) to `FinaliseResult`, then reads its outcome. An error before the job exists, or a failed save of the job id, goes straight to `Notify`. A start or status error goes to
 `FinaliseResult`, which decides whether the source lock is released or kept.
 
 ```mermaid
@@ -1175,48 +1129,47 @@ that the next scheduled `AcquireImport` makes 1 Bedrock read and then recovers t
 
 **Behaviour of the machines.**
 
-- `FinaliseResult` publishes `LastCompleteSyncUpdated` after the commit, best effort. When the publish fails, it logs
-  `RAG_SYNC_METRIC_FAILED`, sets `metricPublished: false` and still succeeds. `SourceFreshnessAlarm-n` fires when that
+- `FinaliseResult` publishes a metric of the last complete sync after the commit, best effort. When the publish fails, it logs
+  an error line, sets `metricPublished: false` and still succeeds. The freshness alarm of each source fires when that
   metric stops. That 1 alarm covers a failed, timed-out, aborted, incomplete or often skipped run, and a schedule that
   never fired.
 - Separate alarms watch each machine's timed-out and aborted runs, the schedule DLQ, the age of the oldest
   request in the queue and the queue's DLQ. A failed ImportSource run sends its own email, so it has no
   failed-run alarm. The timed-out ImportSource alarm means the 12 h timeout.
 - A failed source never stops the other one. The 2 ImportSource executions share no state.
-- ImportSource sends an index request after a safe import. An owned source is a skip, not a failure.
+- ImportSource sends an index request after a safe import, and an owned source is a skip, not a failure.
   ImportSource does not wait for IndexSource.
-- An active Knowledge Base job can block a start, because Bedrock allows 1 active ingestion job per
-  Knowledge Base (Service Quotas: default 1, not adjustable). After 3 retries, IndexSource keeps the source lock only while its own data source has
+- Bedrock allows 1 active ingestion job per Knowledge Base (Service Quotas: default 1, not adjustable), so an active job can block a start. After 3 retries, IndexSource keeps the source lock only while its own data source has
   an active job. A scheduled import skips while a source job is active.
-- An uncertain start does not prove that the job stopped. IndexSource keeps the source lock. The next schedule makes
-  1 Bedrock read: `GetIngestionJob` of the recorded job, or, with no recorded job, `ListIngestionJobs` of the active jobs.
+- An uncertain start does not prove that the job stopped, so IndexSource keeps the source lock. The next schedule makes
+  1 Bedrock read: of the recorded job, or, with no recorded job, of the active jobs.
   With no running job it takes over. A failed read skips.
-- An unsafe import marks draining: a child that may still write, a deferred removed scope, a failed Map Run or a cleanup
-  error. `DrainBeforeRelease` waits 960 s (the importer Lambda timeout plus 60 s) before the release. No importer call
+- An unsafe import marks draining. The causes are a child that may still write, a deferred removed scope, a failed Map Run or a cleanup
+  error. `DrainBeforeRelease` waits 960 s (the importer Lambda timeout plus 60 s) before the release, and no importer call
   can still write after that. Then ImportSource sends 1 email and ends in `ImportFailed`.
-- Any other import failure releases at once: an `AcquireImport` error, an invalid result, every project or space
+- Any other import failure releases at once. The causes are an `AcquireImport` error, an invalid result, every project or space
   unreadable, or a failed send. Then ImportSource sends 1 email and ends in `ImportFailed`.
 - If `MarkDraining` fails, ImportSource does not wait or release. It sends 1 email and keeps the source lock until the
   expiry plus the drain.
 - `SendIndexRequest` retries a failed send 3 times with the same body. If the send still fails, ImportSource
   releases the source lock, sends 1 email and ends in `ImportFailed`. A request that did arrive is then refused by
-  `AcceptIndexRequest` (`LockLost`), so a second email, "index failed", follows. The consumer's fixed run name
-  (`<source>-<import id>`) makes a duplicate request harmless.
-- `AcceptIndexRequest` is the 1 trust boundary: it rejects a malformed request and a source lock that another
-  owner holds (`LockLost`). It moves the lock from `import#<importId>` to `index#<name>`.
+  `AcceptIndexRequest` with `LockLost`, so a second email, "index failed", follows. The consumer's fixed run name
+  makes a duplicate request harmless.
+- `AcceptIndexRequest` is the 1 trust boundary. It rejects a malformed request and a source lock that another
+  owner holds (`LockLost`), and it moves the lock from the import owner to the index owner.
 - Limitation: a very large cleanup workload can reach the 25,000-event history limit. The parent then fails, sends no
-  index request and does not release. Saved progress survives. The next schedule resumes after the expiry and the drain.
-  The per-state event counts match live dev histories (`GetExecutionHistory`): Pass, Choice, Wait and
+  index request and does not release. Saved progress survives, and the next schedule resumes after the expiry and the drain.
+- The per-state event counts match live dev histories: Pass, Choice, Wait and
   Succeed 2; Fail 1; Task 2 + 3 per attempt; Distributed Map 6.
-- Redrive is denied on both machines and on the Map children (`SyncNoRedrive`).
-- This design is deployed to dev, not to production. Its dev mock acceptance passed all 12 checks (D-265). A failed Map run and a timed-out task are not observed live.
+- Redrive is denied on both machines and on the Map children.
+- This design is deployed to dev, not to production. Its dev mock acceptance passed all 12 checks. A failed Map run and a timed-out task are not observed live.
 
 ---
 
 ## 7. Cost control
 
 Every Question that passes the Content pause check takes 1 unit of the
-org-wide Daily question cap, and every Question counts the same. The cap is context `dailyCap` (values: `DEPLOYER.md`, "The file, filled").
+org-wide Daily question cap, and every Question counts the same. The deployer sets the cap in the context.
 
 **Part 1 of 2 - the Daily question cap.**
 
@@ -1244,31 +1197,30 @@ flowchart TB
 
 **Behaviour of the cost controls.**
 
-- **Org-wide cap only, no per-team breakdown (ADR-0005).**
-- The Spend stop is the item `spend-stop` in SystemStateTable. The cost guard reads it with a strongly consistent `GetItem` before the
-  conditional counter update, with no transaction. The cap stays exact. The gap between the read and the
-  update is 1 round trip ([D-138](../decision-log.md#d-138)).
+- **Org-wide cap only, no per-team breakdown.**
+- The Spend stop is an item in the system state table. The cost guard reads it with a strongly consistent read before the
+  conditional counter update, with no transaction. The cap stays exact, and the gap between the read and the
+  update is 1 round trip.
 - Model spend reaches the tag-scoped budget, because each model is called through an application inference
-  profile. CDK creates that profile with the tag `project=rag-system` (ADR-0018).
+  profile. CDK creates that profile with the project tag.
 - The monthly budget sets the Spend stop. The daily budget and the anomaly monitor only alert.
-- `CapReachedAlarm` pages on the first over-cap question. `BudgetWatcherUnrecognisedAlarm` pages when the
-  Budget watcher gets a message it cannot read. `BudgetWatcherErrorsAlarm` pages when the Budget watcher Lambda
+- The cap-reached alarm pages on the first over-cap question. The unrecognised-message alarm pages when the
+  Budget watcher gets a message it cannot read, and the errors alarm pages when the Budget watcher Lambda
   itself fails.
-- The monthly budget also notifies OpsAlerts at 50 % and 80 % of actual spend, and at 100 % of forecast spend
-  (`infra/constructs/cost-control-construct.ts`). Only the 100 % actual notice sets the Spend stop.
+- The monthly budget also notifies OpsAlerts at 50 % and 80 % of actual spend, and at 100 % of forecast spend.
+  Only the 100 % actual notice sets the Spend stop.
 
 ---
 
 ## 8. Deploy-time checks
 
-This section shows what CDK builds natively, and where the EU-only rule is checked (AGENTS.md rules 1 and 2). The KB and
+This section shows what CDK builds natively, and where the EU-only rule is checked. The Knowledge Base and
 the other resources are native, with 2 exceptions:
 
-- `TextSearchConfig`, always on, is 1 `AwsCustomResource` that turns on full-text search on the vector
-  index (`UpdateMetadataConfiguration`). The native CloudFormation property fails in eu-west-1 with a 403
-  (`infra/constructs/s3-vectors-kb-construct.ts`).
-- Context `invocationLogging=on` adds 1 `AwsCustomResource` that sets Bedrock model invocation logging.
-  CloudFormation has no resource type for it (`infra/constructs/invocation-logging-construct.ts`).
+- A custom resource, always on, turns on full-text search on the vector index. The native CloudFormation
+  property fails in eu-west-1 with a 403.
+- With the context setting `invocationLogging=on`, 1 custom resource sets Bedrock model invocation logging, because
+  CloudFormation has no resource type for it.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -1288,28 +1240,44 @@ flowchart TD
 
 **Behaviour of the checks.**
 
-- CloudFormation supports a Managed Knowledge Base natively (`Type: MANAGED`, ADR-0011). Managed-KB work
-  uses the native type, not a custom resource.
+- CloudFormation supports a Managed Knowledge Base natively, so Managed-KB work uses the native type, not a custom resource.
 - An application inference profile has a random ID, so the `eu.` prefix rule cannot see where it routes. The
   deploy tools resolve the profile and refuse a destination outside the EU set.
 - The query Lambda's environment comes only from the env contract file. Synth fails on a variable that the
-  file does not list. The Lambda fails at cold start when a required variable is missing.
-- Hybrid search runs only on an `ENHANCED` vector index. `pnpm run deploy:review` reads the index mode with
-  the S3 Vectors SDK and refuses any other mode. On a first deploy there is no index yet, so it only warns
-  (`indexModeVerdict`, `scripts/deploy-production.ts`).
-- Check 4d of the dev pre-deploy checks (`scripts/deploy-dev.sh --checks`) reads the live query API. It fails on an `EDGE` API
-  without `--context queryApiMigration=regional-first`, because that API needs 2 deploys ([D-169](../decision-log.md#d-169)).
+  file does not list, and the Lambda fails at cold start when a required variable is missing.
+- Hybrid search runs only on an `ENHANCED` vector index. The production deploy review reads the index mode with
+  the S3 Vectors SDK and refuses any other mode. On a first deploy there is no index yet, so it only warns.
+- Check 4d of the dev pre-deploy checks reads the live query API. It fails on an `EDGE` API
+  unless the deploy sets the regional-first context, because that API needs 2 deploys.
 
 ---
 
 ## Notes for developers
 
-> **Generation model.** The model is configuration, not code (AGENTS.md rule 2). `modelArn` and the optional
-> `nonAnswerCheckModelArn` are CDK context and hold the `eu.` profile. `RagRetrievalStack` copies each into an
-> application inference profile tagged `project=rag-system`, so the budget sees model spend. `assertEuModelArn` refuses a non-`eu.`
-> profile at synth. The deploy tools resolve every profile and refuse a destination Region outside
-> `EU_INFERENCE_REGIONS` (`infra/config.ts`). No diagram names a model ID.
+> **Generation model.** The model is configuration, not code. The model ARN and the optional
+> non-answer-check model ARN are CDK context and hold the `eu.` profile. `RagRetrievalStack` copies each into an
+> application inference profile tagged `project=rag-system`, so the budget sees model spend. Synth refuses a non-`eu.`
+> profile. The deploy tools resolve every profile and refuse a destination Region outside the EU set. No diagram names a model ID.
 
-> **Mermaid lint.** `pnpm run lint:mermaid` (`scripts/lint-mermaid.mjs`) checks these diagrams. It fails the
-> build on a semicolon inside a fenced mermaid block. Mermaid reads `;` as a statement separator, and 1 stray
+> **Mermaid lint.** `pnpm run lint:mermaid` checks these diagrams. It fails the
+> build on a semicolon inside a fenced mermaid block. Mermaid reads `;` as a statement separator, so 1 stray
 > semicolon blanks that diagram and every diagram after it.
+
+---
+
+## Where the exact names live
+
+The sections above explain the design in plain words. This table holds the exact names, so that a reader can find them in the code.
+
+| Section | Exact names |
+|---|---|
+| The system on AWS | Stacks in `infra/app.ts`, `infra/ingestion-stack.ts` and `infra/retrieval-stack.ts`. Sources set by context `gitlabProjects` or `confluenceSpaces` (source names `gitlab` and `confluence`, `n` in the lock and input). `docs/assets/diagrams/build_sync_architecture.py` builds the sync image. |
+| 1. Components | `src/modules/interfaces/` holds the 8 interface files. The wiring file is `compose.ts` (AGENTS.md rule 3). It reads its settings only through `readQuerySettings` (`contracts/query-settings.ts`). |
+| 2. Deployment | The state table is `SystemStateTable`. The docs stack is `RagDocsStack`, added by `--context docsStack=true`. `contracts/query-settings.ts` holds `parseQueryContext` and `toQueryLambdaEnv`. The embedding model is context `embeddingModelArn`, and changing it is D-22. Sync resources are in `infra/ingestion-stack.ts`, and each importer's reserved concurrency is `sourceImport.<source>.concurrency`. The feedback email has no daily cap (D-270). The feedback endpoint is `/feedback`, and its alarm is `FeedbackNotifyDlqAlarm`. |
+| 3. Document ingestion | The ImportSource input is `{"source":"n"}`. The scope run is `ingestion/core/scope-run.ts`. The source lock is `lock#n`, and its owner is `import#<run>` or `index#<run>`. The start call is `StartIngestionJob`. The label is `deprecated`, and the stored metadata is `deprecated: true` in the `.metadata.json` file. An unreadable project or space keeps its documents (D-74). |
+| 4. Question to answer | The grounding check runs in `AnswerPolicy`. The call is `Converse`, and the vector query is `QueryVectors`.  The session id travels in header `sessionId` of `x-rag-session-id`, the table is `ConversationTable`, the rewrite is in `ConverseGeneration`, and the expiry rule is D-268. The signed user header is `x-rag-user`, and the audit field is `sessionHash`. |
+| 5. Data flow | The job starts with `StartIngestionJob`. |
+| 6. Sync machines | Constructs: `infra/constructs/import-source-construct.ts`, `infra/constructs/import-batch-steps.ts` and `infra/constructs/index-source-construct.ts`. Metric `LastCompleteSyncUpdated`, log line `RAG_SYNC_METRIC_FAILED`, alarm `SourceFreshnessAlarm-n`. Bedrock reads are `GetIngestionJob` and `ListIngestionJobs`. The index request fails with `LockLost`. The lock moves from `import#<importId>` to `index#<name>`. The consumer run name is `<source>-<import id>`. Event counts come from `GetExecutionHistory`. The redrive denial is `SyncNoRedrive`. The dev mock acceptance is D-265. |
+| 7. Cost control | The cap is context `dailyCap` (values: `DEPLOYER.md`, "The file, filled"). The org-wide decision is ADR-0005. The Spend stop is the item `spend-stop` in SystemStateTable, read with `GetItem` ([D-138](../decision-log.md#d-138)). The profile tag is `project=rag-system` (ADR-0018). Alarms: `CapReachedAlarm`, `BudgetWatcherUnrecognisedAlarm`, `BudgetWatcherErrorsAlarm`. The notices are in `infra/constructs/cost-control-construct.ts`. |
+| 8. Deploy-time checks | AGENTS.md rules 1 and 2. Both exceptions are `AwsCustomResource`. The full-text one is `TextSearchConfig` (`UpdateMetadataConfiguration`, `infra/constructs/s3-vectors-kb-construct.ts`). The logging resource is in `infra/constructs/invocation-logging-construct.ts`. The managed type is `Type: MANAGED` (ADR-0011). The review command is `pnpm run deploy:review`, with `indexModeVerdict` in `scripts/deploy-production.ts`. The dev checks run with `scripts/deploy-dev.sh --checks`, and the migration context is `--context queryApiMigration=regional-first` ([D-169](../decision-log.md#d-169)). |
+| Notes for developers | `assertEuModelArn` and `EU_INFERENCE_REGIONS` are in `infra/config.ts`. The ARN settings are `modelArn` and `nonAnswerCheckModelArn` (AGENTS.md rule 2). The lint script is `scripts/lint-mermaid.mjs`. |

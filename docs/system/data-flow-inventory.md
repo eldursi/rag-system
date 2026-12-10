@@ -1,14 +1,14 @@
 # Data-flow inventory
 
-This page lists every kind of data the system stores, where it lives and how long it stays.
-The owner and the deployer read it to answer questions about personal data, retention and EU residency.
-The owner answered every open item; see [Owner answers](#owner-answers) ([D-236](../decision-log.md#d-236)).
+This page lists every kind of data the system stores, where it lives and how long it stays, so that the owner and the deployer can answer questions about personal data, retention and EU residency.
+We took every cell from the code and the infrastructure files of this repository, and the owner answered every open item (see [Owner answers](#owner-answers)).
 
-- Every other cell comes from the code and infrastructure files of this repo: `infra/ingestion-stack.ts`,
-  `infra/retrieval-stack.ts`, `infra/constructs/`, `src/implementations/` and `ingestion/`.
+Two limits apply to the values on this page.
+
 - The retention values are the values set in the code. They are not measured values.
-- The names are CDK construct IDs (the names used in the code). CloudFormation adds the stack prefix and a
-  hash to the real name of each resource.
+- The names are CDK construct IDs, which are the names used in the code. CloudFormation adds the stack prefix and a hash to the real name of each resource.
+
+Where it lives: `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts`, `infra/constructs/`, `src/implementations/` and `ingestion/`. The owner's answers are recorded in [D-236](../decision-log.md#d-236).
 
 ## Where personal data goes
 
@@ -29,13 +29,12 @@ flowchart TD
   class B,RR transit
 ```
 
-- Red border: a store that holds personal data. Blue border: data in transit to a service that this repo
-  does not store. The rows below give the sources.
+A red border marks a store that holds personal data. A blue border marks data in transit to a service that this repo does not store. The rows below give the sources.
 
 ## EU residency
 
-EU residency means the data stays in the EU. An inference profile is a setting that lets Bedrock pick a
-Region for a call. A reranker is a model that puts the found passages in a better order.
+EU residency means the data stays in the EU. Because Bedrock can pick the Region of a model call, and some calls leave eu-west-1, the table below states the Region or Regions of each call.
+An inference profile is a setting that lets Bedrock pick a Region for a call. A reranker is a model that puts the found passages in a better order.
 
 | Call or resource | Region(s) | When | Decision |
 |---|---|---|---|
@@ -56,7 +55,7 @@ Region for a call. A reranker is a model that puts the found passages in a bette
 
 ## Inventory
 
-Each row is 1 kind of data. The numbered notes under the table hold the detail.
+Each row is 1 kind of data, and the numbered notes under the table hold the detail that does not fit in a cell.
 
 | Data class | Where it lives (construct, Region) | Retention as configured | Writes | Reads |
 |---|---|---|---|---|
@@ -83,27 +82,20 @@ Each row is 1 kind of data. The numbered notes under the table hold the detail.
 
 Notes on the table:
 
-1. **Answers.** The audit record holds the outcome, `citedUris` (the page URLs, or the S3 URI when a page has no `url`), context usage, `retrievedSources` (the retrieved keys), the
-   `steps`, not the answer text. The
-   input-output guardrail masks 6 types of personal data in the answer before it is returned. Names, emails, phone numbers
-   and usernames are not masked, so those values from the corpus appear in answers (owner decision,
-   [D-125](../decision-log.md#d-125)).
-2. **Feedback item.** `traceId`, verdict, timestamp, optional `category` and `comment`. It holds no source IP (D-268).
-   `category` is 1 of 4 fixed keys (`not-factually-correct`, `outdated`, `missing-source`, `other`), allowed
-   only with verdict `down`. It holds no free text and has the same table and the same
-   30-day `ttl` as the comment.
-3. **Feedback notification.** The Pipe `FeedbackNotify` reads the `FeedbackTable` stream (kept 24 h by
-   DynamoDB) and sends 1 email per thumbs-down report to `OpsAlerts`, the alarm inbox. The email copies 4 fields
-   from the item: `traceId`, `timestamp`, `category` and `comment`, in the body as JSON. It never
-   copies the question text (owner decision; no SMS). The email is a copy outside the 30-day
-   rule, in an inbox this repo does not control, and it cannot be edited later; the owner accepts this. There is no
-   daily cap counter. A failed record leaves only its stream position in `FeedbackNotifyDlq` (14 days) `[VERIFY]`. The EventBridge
-   Pipes pages on error handling and on DynamoDB stream sources say a stream source can send failed events to an SQS
-   DLQ. They do not say whether the message holds the record or only its position
-   (https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-error-troubleshooting.html,
-   https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-dynamodb.html). Proof needs 1
-   forced Pipe failure in dev and a read of the DLQ message.
-   The Pipe error log (level ERROR) holds the error, not the record (D-270).
+1. **Answers.** The audit record holds the outcome, the cited page URLs (or the S3 URI when a page has no `url`), the context usage, the retrieved keys and the steps. It does not hold the answer text.
+   Before the answer is returned, the input-output guardrail masks 6 types of personal data in it. Names, emails, phone numbers and usernames are not masked, so those values from the corpus appear in answers. This is an owner decision ([D-125](../decision-log.md#d-125)).
+   Where it lives: `citedUris`, `retrievedSources`, `steps`.
+2. **Feedback item.** An item holds the trace id, the verdict, a timestamp, and an optional category and comment. It holds no source IP (D-268).
+   The category is 1 of 4 fixed keys and is allowed only with the verdict `down`. It holds no free text, and it has the same table and the same 30-day `ttl` as the comment.
+   Where it lives: `traceId`, `category` (`not-factually-correct`, `outdated`, `missing-source`, `other`), `comment`.
+3. **Feedback notification.** A pipe reads the feedback table stream, which DynamoDB keeps for 24 hours. For each thumbs-down report it sends 1 email to the alarm inbox. The email copies 4 fields from the item into the body as JSON: the trace id, the timestamp, the category and the comment. It never copies the question text (owner decision; no SMS).
+   The email is a copy outside the 30-day rule. It sits in an inbox this repo does not control, and it cannot be edited later. The owner accepts this. There is no daily cap counter.
+   The pipe error log (level ERROR) holds the error, not the record (D-270).
+   A failed record leaves only its stream position in the dead-letter queue for 14 days `[VERIFY]`.
+   The EventBridge Pipes pages on error handling and on DynamoDB stream sources say that a stream source can send failed events to an SQS dead-letter queue. They do not say whether the message holds the record or only its position. Proof needs 1 forced pipe failure in dev and a read of the queue message.
+   Where it lives: the Pipe `FeedbackNotify`, `FeedbackTable`, `OpsAlerts`, `FeedbackNotifyDlq`, the fields `traceId`, `timestamp`, `category` and `comment`,
+   [error handling](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-error-troubleshooting.html),
+   [DynamoDB sources](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-dynamodb.html).
 
 
     <div role="region" aria-label="A thumbs-down flows to the alarm inbox. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
@@ -116,82 +108,47 @@ Notes on the table:
 
 
 
-4. **Citation snippets.** The audit record stores source URIs, because "a snippet would copy document text
-   into a second store" (`src/modules/interfaces/audit-log.ts`).
-5. **Confluence pages** are stored as rendered HTML, so a user mention is the person's display name.
-6. **S3 retention.** The current object stays until the SHA-checked sync deletes it and leaves a removal marker. An overwritten or
-   deleted object stays as an old (noncurrent) version for 30 days (`noncurrentVersionExpiration`). So a
-   withdrawn document is fully gone from S3 only 30 days after its removal marker. `RETAIN` in production,
-   `DESTROY` with `autoDeleteObjects` in dev.
-7. **Audit fields.** Timestamp, source IP, Question text, outcome, status, Trace id, cited URIs, `retrievedSources`,
-   `steps`. For a conversation turn also `sessionHash`, `sessionRestarted` and
-   `sessionOwnerMismatch`. `sessionHash` is a SHA-256 of the session id. The raw id is never stored.
-   Also `hybridFallback` and `sessionSaveFailed`. They hold no text.
-8. **Bedrock calls.** Each question makes 1 `InvokeModel` call to embed the question, then optional `Rerank`
-   in eu-central-1 (question and passages, only with `rerankerModelArn`), then `Converse`
-   with the input-output guardrail in the same call. A follow-up adds
-   1 `Converse` call that rewrites the question, with the earlier turns. Every answer sends `ApplyGuardrail` (the grounding check). The Non-answer check sends the
-   question and the answer to `Converse` (`BedrockNonAnswerCheck`).
-9. **Invocation log content.** Off in dev because the owner found it cannot be limited to this app. Each
-   record holds the full prompt (question and retrieved passages) and the answer, **before** the guardrail
-   masks them, plus token counts. The setting is 1 per account and Region, so it also logs other workloads'
-   Bedrock calls in that account.
-10. **Invocation log masking.** The policy masks names, emails, addresses, IP addresses, UK phone and national
-    insurance numbers, card numbers and keys for readers without `logs:Unmask`. Masking starts at ingestion
-    and is not retroactive.
-11. **Eval judge data.** Off by default; CI does not run it. Per answered Evaluation set case,
-    `eval/builtin_judges.py` sends the question, our answer and the cited passages (the sample corpus) to
-    AgentCore `Evaluate` as 3 hand-built spans, 4 calls per case (Faithfulness, Correctness,
-    ResponseRelevance, Refusal). The scorer calls eu-west-1; the built-in Eval judges run in 6 EU Regions
-    (https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/evaluations-cross-region-inference.html).
-    `Evaluate` returns the scores, labels and explanations in its response; the scorer prints them and writes
-    no file. The results page says online evaluation results go to CloudWatch Logs and metrics
-    (`/aws/bedrock-agentcore/evaluations/results/<online-evaluation-config-id>`). It does not say what AWS
-    keeps after an on-demand `Evaluate`
-    (https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/results-and-output.html)
-    `[VERIFY]`.
-12. **Session storage in the browser.** The browser keeps the session value and the turns it shows in memory
-    only. Nothing goes into browser storage. No conversation is stored at Bedrock: the system does not use `RetrieveAndGenerate`
-    sessions.
-13. **"New conversation"** in the widget only stops using the session. It does not delete the item in
-    `ConversationTable`. The item expires by TTL.
-14. **Session readers.** In mode `secret-header` the session belongs to 1 signed-in User ([D-122](../decision-log.md#d-122)). The User
-    gets a signed session id, not the raw id. A signed session id that another User sends starts a new session. In mode `none`
-    the identity header can be forged. There, per-user session privacy is impossible: whoever holds the id can
-    continue the conversation (ADR-0019). The backend plugin never logs the session value. The rules apply
-    to the `ConversationTable` session id.
-15. **Conversation turns.** Turn text is personal data: a User can type personal data into a question. The
-    stored question is the original text, not the rewritten one. The table uses the default DynamoDB
-    encryption. A failed save serves the answer and sets `sessionSaveFailed` on the audit record.
-16. **Cited passages in the conversation.** An answered turn stores the raw text of its cited passages (at most 5 per
-    turn, for the last 3 answered turns, 60,000 bytes in all; whole item at most 300,000 bytes). The next
-    follow-up sends them to the model and to the grounding check. Each write sets `ttl` again, so a conversation that
-    keeps citing a passage keeps it. No absolute limit and no removal when the source page is withdrawn: accepted for
-    an internal tool (D-290).
+4. **Citation snippets.** The audit record stores source URIs, because a snippet would copy document text into a second store.
+   Where it lives: `src/modules/interfaces/audit-log.ts`.
+5. **Confluence pages.** We store them as rendered HTML, so a user mention appears as the person's display name.
+6. **S3 retention.** The current object stays until the SHA-checked sync deletes it and leaves a removal marker. An overwritten or deleted object then stays as an old (noncurrent) version for 30 days. Therefore a withdrawn document is fully gone from S3 only 30 days after its removal marker.
+   The removal policy is `RETAIN` in production, and `DESTROY` with `autoDeleteObjects` in dev.
+   Where it lives: `noncurrentVersionExpiration`.
+7. **Audit fields.** The record holds a timestamp, the source IP, the Question text, the outcome, the status, the Trace id, the cited URIs, the retrieved keys and the steps. A conversation turn adds 3 fields: a hash of the session id, a flag for a restarted session and a flag for an owner mismatch. The hash is a SHA-256 of the session id, and we never store the raw id. Two more fields hold no text: whether the hybrid search fell back, and whether the session save failed.
+   Where it lives: `retrievedSources`, `steps`, `sessionHash`, `sessionRestarted`, `sessionOwnerMismatch`, `hybridFallback`, `sessionSaveFailed`.
+8. **Bedrock calls.** Each question makes 1 call that embeds the question. An optional rerank call follows in eu-central-1, with the question and the passages, and only when a reranker is configured. Then 1 call generates the answer, and the input-output guardrail runs in that same call. A follow-up adds 1 more generation call that rewrites the question with the earlier turns. Every answer also sends the grounding check. The Non-answer check sends the question and the answer to a generation call.
+   Where it lives: `InvokeModel`, `Rerank`, `rerankerModelArn`, `Converse`, `ApplyGuardrail`, `BedrockNonAnswerCheck`.
+9. **Invocation log content.** The log is off in dev because the owner found that it cannot be limited to this app. Each record holds the full prompt (question and retrieved passages) and the answer, **before** the guardrail masks them, plus token counts. The setting is 1 per account and Region, so it also logs the Bedrock calls of other workloads in that account.
+10. **Invocation log masking.** The data protection policy masks names, emails, addresses, IP addresses, UK phone and national insurance numbers, card numbers and keys for readers without `logs:Unmask`. Masking starts at ingestion and is not retroactive.
+11. **Eval judge data.** The judge is off by default, and CI does not run it. For each answered Evaluation set case, the scorer sends the question, our answer and the cited passages (the sample corpus) to the AgentCore evaluation as 3 hand-built spans. That makes 4 calls per case: Faithfulness, Correctness, ResponseRelevance and Refusal.
+    The scorer calls eu-west-1, and the built-in Eval judges run in 6 EU Regions. The call returns the scores, labels and explanations in its response. The scorer prints them and writes no file.
+    The results page says that online evaluation results go to CloudWatch Logs and metrics. It does not say what AWS keeps after an on-demand `Evaluate` call `[VERIFY]`.
+    Where it lives: `eval/builtin_judges.py`, `Evaluate`,
+    `/aws/bedrock-agentcore/evaluations/results/<online-evaluation-config-id>`,
+    [judge Regions](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/evaluations-cross-region-inference.html),
+    [results page](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/results-and-output.html).
+12. **Session storage in the browser.** The browser keeps the session value and the turns it shows in memory only, and nothing goes into browser storage. No conversation is stored at Bedrock, because the system does not use `RetrieveAndGenerate` sessions.
+13. **"New conversation".** The button in the widget only stops using the session. It does not delete the item in `ConversationTable`, and the item expires by TTL.
+14. **Session readers.** In mode `secret-header` the session belongs to 1 signed-in User ([D-122](../decision-log.md#d-122)). The User gets a signed session id, not the raw id, and a signed session id that another User sends starts a new session.
+    In mode `none` the identity header can be forged. Per-user session privacy is therefore impossible: whoever holds the id can continue the conversation (ADR-0019).
+    The backend plugin never logs the session value. These rules apply to the `ConversationTable` session id.
+15. **Conversation turns.** Turn text is personal data, because a User can type personal data into a question. The stored question is the original text, not the rewritten one. The table uses the default DynamoDB encryption. A failed save serves the answer and sets `sessionSaveFailed` on the audit record.
+16. **Cited passages in the conversation.** An answered turn stores the raw text of its cited passages: at most 5 per turn, for the last 3 answered turns, 60,000 bytes in all, and at most 300,000 bytes for the whole item. The next follow-up sends them to the model and to the grounding check.
+    Each write sets `ttl` again, so a conversation that keeps citing a passage keeps it. There is no absolute limit, and no removal when the source page is withdrawn. We accept this for an internal tool (D-290).
 
 Other notes:
 
-- `ConversationTable` keeps question, answer and cited passage text for 24 hours after the latest turn. After that the item is unreadable; DynamoDB TTL deletes it later.
-- The audit log keeps the raw source IP and the Question text. The Question text is the most sensitive
-  field (`src/modules/interfaces/audit-log.ts`). A User can type personal data into a question, and the API is public
-  (ADR-0019). So treat the audit log group as personal data.
+- `ConversationTable` keeps question, answer and cited passage text for 24 hours after the latest turn. After that the item is unreadable, and DynamoDB TTL deletes it later.
+- The audit log keeps the raw source IP and the Question text, and the Question text is the most sensitive field. A User can type personal data into a question, and the API is public (ADR-0019). Therefore we treat the audit log group as personal data. The field is described in `src/modules/interfaces/audit-log.ts`.
 - Feedback keeps the free-text `comment` for 30 days. It stores no source IP.
-- No record holds the identity of a single user. The `x-rag-user` header from the Backstage plugin is a SHA-256 hash
-  of the user entity ref. A hash is a one-way scramble of the real value.
-- In mode `secret-header` the query Lambda reads `x-rag-user` to sign the session id. It
-  stores neither the header nor the signed session id.
+- No record holds the identity of a single user. The `x-rag-user` header from the Backstage plugin is a SHA-256 hash of the user entity ref, and a hash is a one-way scramble of the real value.
+- In mode `secret-header` the query Lambda reads `x-rag-user` to sign the session id. It stores neither the header nor the signed session id.
 
 ## Owner answers
 
-The owner answered all 4 items ([D-236](../decision-log.md#d-236)).
+The owner answered all 4 open items ([D-236](../decision-log.md#d-236)), and the answers set the rules for deletion, access, source approval and unmasking.
 
-1. **Deletion SLA (answered).** Deletion is by automatic expiry; no request-based deletion exists. Audit
-   records and operational logs expire after 1 month, feedback after 30 days, and conversation turns 24 hours
-   after the last turn. TTL deletion is asynchronous, so an item can outlive its expiry. A source document
-   that is withdrawn is removed by the next sync, or at once with the Content pause.
-2. **Access role for humans (answered).** Only the Owner's AWS role reads the audit logs, the feedback table
-   and the corpus bucket. No such role exists in this repo: the account administrator creates it.
-3. **Source recertification (answered).** None. No separate approval exists: a project or space stays indexed
-   while it is configured for import (D-269).
-4. **Who may hold `logs:Unmask` (answered).** Only the Owner's AWS role, for the Bedrock invocation logs
-   (row "Bedrock model invocation logs"; only when `invocationLogging=on`).
+1. **Deletion SLA (answered).** Deletion is by automatic expiry, and no request-based deletion exists. Audit records and operational logs expire after 1 month, feedback after 30 days, and conversation turns 24 hours after the last turn. TTL deletion is asynchronous, so an item can outlive its expiry. A withdrawn source document is removed by the next sync, or at once with the Content pause.
+2. **Access role for humans (answered).** Only the Owner's AWS role reads the audit logs, the feedback table and the corpus bucket. No such role exists in this repo, because the account administrator creates it.
+3. **Source recertification (answered).** There is none. No separate approval exists, and a project or space stays indexed while it is configured for import (D-269).
+4. **Who may hold `logs:Unmask` (answered).** Only the Owner's AWS role, for the Bedrock invocation logs. The logs exist only when `invocationLogging=on` (row "Bedrock model invocation logs").
