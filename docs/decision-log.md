@@ -49,7 +49,7 @@ The rules in force on 2026-12-03. Each row names the entry or ADR that holds the
 | Document size | No size cap on a document body. The Bedrock per-file quota is 50 (unit [VERIFY]). | [D-277](#d-277) |
 | Removed projects or spaces | Deleted by S3 prefix under a lease. A scope that someone else leases fails the run with `CleanupDeferred`; no index request. | [D-278](#d-278) |
 | GitLab | Only `.md` files. The allowlists ship as bundled files. A truncated compare walks the tree. | [D-11](#d-11), [D-121](#d-121), [D-165](#d-165) |
-| Confluence | Pages are stored as rendered HTML. Bedrock keeps tables and loses code indentation. | [D-126](#d-126), [D-179](#d-179) |
+| Confluence | Pages are stored as rendered HTML. Bedrock keeps tables and loses code indentation; the owner accepts the loss. | [D-126](#d-126), [D-179](#d-179), [D-299](#d-299) |
 | Metadata | Bedrock caps a vector at 1 KB and 35 keys of custom metadata; the exporter holds a document back at 921 bytes and 30 keys. Identifiers are a filterable `STRING_LIST`. Say "metadata file". | [D-25](#d-25), [D-44](#d-44), [D-166](#d-166), [D-183](#d-183) |
 | Index and chunking | One-way doors: semantic chunking (512 tokens), the index settings and the non-filterable keys. | [D-22](#d-22), [D-128](#d-128) |
 | Corpus | Only employee-readable GitLab projects and Confluence spaces configured for import; no separate approval. Everyone with access to Backstage can read what is indexed. Production needs at least 1 text source. No Jira, no attachments. Images and video are out; attachments are future work. | [ADR-0010](adr/0010-index-only-employee-readable-corpus.md), [D-269](#d-269), [D-158](#d-158), [D-47](#d-47), [D-71](#d-71), [D-210](#d-210) |
@@ -3182,3 +3182,10 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Cost.** An estimate, not measured: about 1,000 input tokens `[VERIFY]` and at most 8 output tokens (the call's `maxTokens`) a call, on Haiku 4.5 in the EU (`deployment/unit-prices.json`), is about 0.11 US cent. Writing the reply, at about 8,000 input and 300 output tokens `[VERIFY]`, is about 1 US cent.
 - **Condition.** After the first month of real use, read the audit records. The check runs on every answered record and on every record it refused, so those 2 together are its calls; the records with a `non-answer-check` step are the ones it refused. The audit record keeps no tokens, so the cost is the number of calls times the cost per call, estimated from the length of the question and the reply. If the check almost never refuses, reopen this entry.
 - **Kept.** The `nonAnswerCheckModelArn` setting, which the follow-up rewrite also reads.
+
+<a id="d-299"></a>
+### D-299 🟢 Confluence pages stay rendered HTML; the lost code indentation is accepted *(2026-12-11, owner decision)*
+
+- **Decision.** Owner: "Keep HTML." Confluence pages stay `export_view` HTML ([D-126](#d-126)), and the code-indentation loss that [D-179](#d-179) left open is accepted. No dev experiment runs.
+- **Reason.** `export_view` is the only Confluence body format that renders macros on the server (Jira, include, child pages). The storage format and `atlas_doc_format` keep code exact but bring back a converter that we maintain. Bedrock's advanced parsing is documented for PDF files and images, not HTML.
+- **Not decided.** A change only to code blocks (rewriting Confluence's `<pre>` so Bedrock reads it as code) and removing the Jira placeholder and the Forge error text from pages. Both stay as today.
