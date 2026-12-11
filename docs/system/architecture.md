@@ -343,7 +343,7 @@ Where it lives:
 | Limits | [D-139](../decision-log.md#d-139); `LAMBDA_MAY_RUN_MS` is the 30 s |
 | Pack check | `pnpm run pack:check` |
 
-### 3.5 `eval/` — the Evaluation (Python + Node, no framework)
+### 3.5 `eval/` — the Evaluation (Node, no framework)
 
 - The evaluation set has 28 starter cases over the sample corpus, in 4 categories: `factual`, `exact-identifier`, `multi-hop` and
   `refusal`. The real-corpus set is an owner input.
@@ -351,7 +351,7 @@ Where it lives:
 - The live runner is the only runner. It sends each case to a deployed `/query` and scores Citation recall and Refusal
   correctness per category. It reads each audit record by `traceId`. The scheduled run is a Lambda, opt-in with `--context evalSchedule`.
 - The offline scorer is AWS-free, and the CI `eval-gate` job runs it.
-- The opt-in Eval judge (`score.py --judge agentcore`) runs the 4 AgentCore Evaluations built-in judges per answered case. A
+- The opt-in Eval judge (`pnpm run eval:score --judge agentcore`) runs the 4 AgentCore Evaluations built-in judges per answered case. A
   Faithfulness score of 0.75 or lower fails the case.
 - The drafting tool drafts candidate cases from a local corpus folder. It takes the model from env `DRAFT_MODEL_ARN` (`eu.` only) and
   writes a separate file marked `draft, not approved`. The owner approves each case.
@@ -362,9 +362,9 @@ Where it lives:
 |---|---|
 | Set and marks | `evaluation_set.json`, `pass_marks.json` |
 | Live runner | `live-runner.mjs` (`runLiveEval`, `cloudWatchAuditReader`); CLI `run_live_eval.mjs`; scheduled run `infra/lambdas/eval-runner` |
-| Offline scorer | `score.py`, `scoring.py` (`score_run`) |
-| Judge | `builtin_judges.py`, `aws_judges.py` |
-| Drafting | `draft_evaluation_set.py` |
+| Offline scorer | `score.ts`, `scoring.ts` (`scoreRun`) |
+| Judge | `agentcore-judges.ts` |
+| Drafting | `draft-evaluation-set.ts` |
 
 ## 4. The RAG pipeline, stage by stage
 

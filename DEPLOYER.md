@@ -639,7 +639,7 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
    can fail when `EVAL_OBSERVATIONS` is set, which can block deployment review. Report this conflict; do not assume
    the pipeline enforces that decision. Mode `none` only: in mode
    `secret-header` the runner sends no secret and gets 403. Then do steps 1 to 4, skip step 5, and report that.
-   Each case asks 1 question of the Daily question cap. You need Python 3 with `boto3`, `bedrock:InvokeModel` on the
+   Each case asks 1 question of the Daily question cap. You need `pnpm install` done, `bedrock:InvokeModel` on the
    draft profile and on its model in each EU Region that the profile routes to, and `logs:FilterLogEvents`
    on `/rag/audit-retrieval`.
    1. Copy the indexed pages to your machine. Confluence pages are HTML; the script reads their text.
@@ -654,11 +654,11 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
    2. Draft the candidates. `DRAFT_MODEL_ARN` is the `eu.` Haiku 4.5 inference profile ARN (section 2, check 3).
 
       ```bash
-      DRAFT_MODEL_ARN=<eu. Haiku inference profile ARN> python3 eval/draft_evaluation_set.py \
+      DRAFT_MODEL_ARN=<eu. Haiku inference profile ARN> pnpm run eval:draft \
         --corpus company-corpus --pages 30 --pairs 5 --seed 0 --out evaluation-set-candidates.md
       ```
 
-      - Worked when: it prints `wrote evaluation-set-candidates.md: … candidates`.
+      - Worked when: it prints `wrote evaluation-set-candidates.md: N candidates (K keep, D drop) from P pages and Q pairs`.
       - `--pages 30 --pairs 5` samples up to 30 pages and 5 page pairs, not 30 approved cases. The owner decides the final count.
    3. Send `evaluation-set-candidates.md` to the owner. The owner approves, edits or removes each case.
       Each `expectAnswerContains` must name every fact that must be right: names, numbers, flags.
@@ -673,7 +673,7 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
       ```bash
       RAG_BASE_URL="$RAG_BASE_URL" RAG_AUDIT_LOG_GROUP=/rag/audit-retrieval EVAL_OBSERVATIONS_OUT=run.json \
         pnpm run eval:live
-      python3 eval/score.py --observations run.json
+      pnpm run eval:score --observations run.json
       ```
 
       - Worked when: both print 1 line per case and 1 line per category. Exit code 2 (`INCONCLUSIVE`)

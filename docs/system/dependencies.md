@@ -10,7 +10,7 @@ Before we change a package, we check the lock files. For a new dependency, we fo
 | Language | Where | Runtime |
 |---|---|---|
 | TypeScript | The query Lambda (`src/`), the ingestion Lambdas that import GitLab and Confluence pages into S3 and run the index steps (`ingestion/`, ADR-0025), the CDK stacks (`infra/`), the scripts (`scripts/`), the 2 Backstage plugins with the chat widget (`frontend/`) | Node.js 24 (`engines` in `package.json`; `Runtime.NODEJS_24_X` in `infra/constructs/query-api-construct.ts` and `infra/constructs/import-lambda.ts`) |
-| Python | The offline evaluation suite (`eval/`) and the docs builder (`requirements-docs.txt`). No Lambda runs Python | Python 3.14 (`.python-version`) |
+| Python | The docs builder (`requirements-docs.txt`). No Lambda runs Python | Python 3.14 (`.python-version`) |
 
 ### Why these 2 languages
 
@@ -26,12 +26,11 @@ The table gives each reason, and the Proof column names the code that shows it.
 
 ### The cost of 2 languages
 
-Two languages mean 2 toolchains and 2 test runners, and we handle each cost with a script or a checkpoint.
+Two languages mean 2 toolchains, and we handle the cost with a script.
 
 | Cost | What handles it |
 |---|---|
 | 2 toolchains: Node.js with pnpm, and Python | `./scripts/toolchain-check.sh` checks both and prints the fix for each failure. It reads `.nvmrc`, `packageManager` in `package.json`, `.python-version` and `requirements-docs.txt`. |
-| 2 test runners: vitest for TypeScript, `unittest` for the Python eval suite | The green checkpoint in `AGENTS.md` runs both, 1 at a time. |
 
 ### The rule for a new dependency
 
@@ -84,24 +83,25 @@ The toolchain table shows which tool we use for each concern, which version it r
 | Node (Lambda runtime) | `Runtime.NODEJS_24_X` | `infra/constructs/query-api-construct.ts`, `cost-control-construct.ts`, `evaluation-schedule-construct.ts` |
 | Node (ingestion Lambda runtime) | `Runtime.NODEJS_24_X` | `infra/constructs/import-lambda.ts` (`ingestionFunction`) |
 | TypeScript | `^6.0.3` → **6.0.3**; `target ES2022`, `module/moduleResolution NodeNext`, `strict`, `noUnusedLocals/Parameters` | `package.json`, `tsconfig.json` |
-| Test runner | Vitest `^5.1.1` → **5.1.1**; globs `src/**/*.test.ts`, `contracts/**/*.test.ts`, `ingestion/**/*.test.ts`, `tests/**/*.test.ts` | `package.json`, `vitest.config.ts` |
+| Test runner | Vitest `^5.1.1` → **5.1.1**; globs `src/**/*.test.ts`, `contracts/**/*.test.ts`, `ingestion/**/*.test.ts`, `eval/**/*.test.ts`, `tests/**/*.test.ts` | `package.json`, `vitest.config.ts` |
 | Linter | ESLint 10 flat config + `typescript-eslint`; one real rule: `no-restricted-imports` banning AWS SDK/CDK inside `src/core/**` and `src/modules/**` (invariant #2) | `eslint.config.mjs` |
 | IaC | AWS CDK v2 - library `aws-cdk-lib` **2.277.0**, CLI `aws-cdk` **2.1148.1**; app entry `pnpm exec tsx infra/app.ts` | `package.json`, `cdk.json` |
 | CDK app runner | `tsx` (no pre-compile step for synth) | `cdk.json` |
 | Docs generator | Zensical, classic theme variant, `docs_dir: docs`, mermaid via `pymdownx.superfences` | `mkdocs.yml`, `requirements-docs.txt` |
-| CI | GitLab CI: 5 `validate` jobs (`backend` runs `pnpm run check` = `tsc → eslint → lint:mermaid → vitest → cdk synth`), then the manual `deployment:review` and `deployment:production` | `.gitlab-ci.yml`, `package.json`, `docs/ci-pipeline.md` |
+| CI | GitLab CI: 4 `validate` jobs (`backend` runs `pnpm run check` = `tsc → eslint → lint:mermaid → vitest → cdk synth`), then the manual `deployment:review` and `deployment:production` | `.gitlab-ci.yml`, `package.json`, `docs/ci-pipeline.md` |
 
 ---
 
 ## Backend / infra — runtime dependencies (`package.json` → `dependencies`)
 
-The runtime dependencies are 12 packages. 5 resolve to 3.1170.0, `@aws-sdk/client-s3vectors` resolves to 3.1177.0, 5 resolve to 3.1183.0 and `@aws-sdk/client-bedrock` resolves to 3.1187.0.
+The runtime dependencies are 14 packages. 5 resolve to 3.1170.0, `@aws-sdk/client-s3vectors` resolves to 3.1177.0, 5 resolve to 3.1183.0, `@aws-sdk/client-bedrock` resolves to 3.1187.0, `@aws-sdk/client-bedrock-agentcore` resolves to 3.1188.0 and `htmlparser2` resolves to 12.0.0.
 The Node Lambdas **bundle** these packages instead of using the runtime's built-in SDK. We do this on purpose, so that the
 functions run the pinned SDK version and not the runtime's. The setting is `bundling: { externalModules: [] }`.
 
 | Package | Range | Resolved | Why it's here |
 |---|---|---|---|
 | `@aws-sdk/client-bedrock` | `^3.1187.0` | 3.1187.0 | `GetGuardrail` in the grounding guardrail check (`scripts/grounding-guardrail-check.ts`) |
+| `@aws-sdk/client-bedrock-agentcore` | `^3.1188.0` | 3.1188.0 | `Evaluate` for the AgentCore judges of the evaluation scorer (`eval/agentcore-judges.ts`) |
 | `@aws-sdk/client-bedrock-agent` | `^3.1183.0` | 3.1183.0 | `GetIngestionJob` and `ListIngestionJobs` for the Knowledge Base ingestion job (`ingestion/aws/inspection.ts`, `ingestion/aws/clients.ts`) |
 | `@aws-sdk/client-bedrock-agent-runtime` | `^3.1170.0` | 3.1170.0 | `Rerank` (`src/implementations/bedrock/converse-generation.ts`; the Rerank client in `client.ts`) |
 | `@aws-sdk/client-bedrock-runtime` | `^3.1170.0` | 3.1170.0 | `ApplyGuardrail` (grounding), `Converse` (answer, rewrite and Non-answer check) and `InvokeModel` (the query embedding) (`src/implementations/bedrock/{guardrails-grounding,bedrock-non-answer-check,converse-generation}.ts`, `src/implementations/s3vectors/hybrid-retrieval.ts`) |
@@ -113,6 +113,7 @@ functions run the pinned SDK version and not the runtime's. The setting is `bund
 | `@aws-sdk/client-secrets-manager` | `^3.1183.0` | 3.1183.0 | `GetSecretValue` for the source tokens (`ingestion/aws/secrets.ts`) |
 | `@aws-sdk/client-sfn` | `^3.1183.0` | 3.1183.0 | `DescribeExecution` and `StartExecution` for the index requests (`ingestion/aws/inspection.ts`, `ingestion/handlers/index-consumer.ts`) |
 | `@aws-sdk/client-s3vectors` | `^3.1177.0` | 3.1177.0 | `QueryVectors` for hybrid search (`src/implementations/s3vectors/{client,hybrid-retrieval}.ts`); `GetIndex` for the index-mode check of `deploy:review` (`scripts/deploy-production.ts` `indexModeVerdict`). |
+| `htmlparser2` | `^12.0.0` | 12.0.0 | HTML parsing for the draft evaluation set (`eval/draft-evaluation-set.ts`) |
 
 ## Backend / infra — dev dependencies
 

@@ -6,7 +6,7 @@
 // 0 (at its pass marks), 1 (a category below its pass mark) or 2 (inconclusive or usage). With
 // RAG_AUDIT_LOG_GROUP set it reads each request's audit record by traceId from CloudWatch Logs with
 // the caller's IAM credentials (`logs:FilterLogEvents`). With EVAL_OBSERVATIONS_OUT set it writes
-// the observations document for the offline scorer and the AgentCore judges (`python3 score.py`).
+// the observations document for the offline scorer and the AgentCore judges (`pnpm run eval:score`).
 //
 // API mode: this runner works against mode `none` only; in `secret-header` it gets 403.
 //
@@ -46,6 +46,6 @@ const { exitCode, observations } = await runLiveEval({ baseUrl, cases: evaluatio
 const out = (process.env.EVAL_OBSERVATIONS_OUT ?? '').trim();
 if (out) {
   writeFileSync(out, JSON.stringify(observations, null, 2));
-  console.log(`observations written to ${out} - score them with: python3 eval/score.py --observations ${out}`);
+  console.log(`observations written to ${out} - score them with: pnpm run eval:score --observations ${out}`);
 }
 process.exit(exitCode);

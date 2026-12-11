@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // What's next (3 of 3): proving each change helps, as 1 loop.
 // Steps: 0 a change (a prompt, a model or a search setting) · 1 the test set from our own pages, questions with
-// known answers (eval/draft_evaluation_set.py, D-226) · 2 Amazon Bedrock AgentCore Evaluations scores each answer
-// (built-in judges, today run by hand: eval/score.py --judge agentcore, D-154, D-155) · 3 compare the scores before
+// known answers (eval/draft-evaluation-set.ts, D-226) · 2 Amazon Bedrock AgentCore Evaluations scores each answer
+// (built-in judges, today run by hand: pnpm run eval:score --judge agentcore, D-154, D-155) · 3 compare the scores before
 // and after · 4 keep the change or drop it, then the next change. Today the scores block nothing (D-213).
 // No official AgentCore icon is in the repo: AgentCore Evaluations uses the Amazon Bedrock icon, with its full name.
 import { useAutoStep } from './useAutoStep'

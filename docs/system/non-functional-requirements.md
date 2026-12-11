@@ -50,12 +50,12 @@ Where it lives:
 
 | ID | Names | Evidence |
 |---|---|---|
-| NFR-QUAL-01 | `eval/pass_marks.json` | `eval/tests/test_scoring.py`, `tests/evaluation-schedule.test.ts`, [D-226](../decision-log.md#d-226) |
+| NFR-QUAL-01 | `eval/pass_marks.json` | `eval/scoring.test.ts`, `tests/evaluation-schedule.test.ts`, [D-226](../decision-log.md#d-226) |
 | NFR-QUAL-02 | `eval/live-runner.mjs` (`runLiveEval`, exit codes 0, 1, 2), `eval/run_live_eval.mjs`, `eval/pass_marks.json` | The same files |
 | NFR-QUAL-03 | `infra/constructs/query-guardrails.ts` | D-292, D-293, ADR-0008 |
 | NFR-QUAL-04 | The Non-answer check (ADR-0008) | [RAG quality roadmap](../14_rag_quality_roadmap.md) R1 |
 | NFR-QUAL-05 | Context `numberOfResults`, parsed in `contracts/query-settings.ts`; `DEFAULT_NUMBER_OF_RESULTS = 12` in `src/implementations/s3vectors/hybrid-retrieval.ts` | Roadmap R3 |
-| NFR-QUAL-06 | `eval/builtin_judges.py` | [Roadmap](../14_rag_quality_roadmap.md) R5 |
+| NFR-QUAL-06 | `eval/agentcore-judges.ts` | [Roadmap](../14_rag_quality_roadmap.md) R5 |
 | NFR-QUAL-07 | Not built | [Roadmap](../14_rag_quality_roadmap.md) R5 |
 | NFR-QUAL-08 | Not built | ADR-0008, [roadmap](../14_rag_quality_roadmap.md) R1 |
 | NFR-QUAL-09 | `DEPLOYER.md` section 5, check 8 | [D-213](../decision-log.md#d-213), [D-226](../decision-log.md#d-226) |
@@ -366,7 +366,7 @@ The architecture rules run as tests, and the whole application can run on fakes 
 | NFR-MAINT-01 | `Implemented` | `src/core/**` and `src/modules/**` must import no AWS SDK. AWS code lives only in `src/implementations/**` and `infra/**`. | Hard invariant. An ESLint rule and an architecture test enforce it. |
 | NFR-MAINT-02 | `Implemented` | Every external-boundary interface must have 1 production implementation and 1 fake. An interface swaps implementations in production only with 2 or more production implementations. | Hard invariant. |
 | NFR-MAINT-03 | `Implemented` | Architecture rules must be executable tests, not prose. | 19 architecture test suites cover Region, stack ownership, wiring, implementations, observability, alarm names, query API shape and IAM, no AWS in core, sync alarms, cadence and machines, environment and response contracts, and others. An architecture test changes only with an ADR. |
-| NFR-MAINT-04 | `Implemented` | 1 green checkpoint must check every change. | The checkpoint has 3 checks, run 1 at a time. The first is the `check` script: `typecheck`, `lint`, `lint:mermaid`, `test` (the ingestion tests included) and `synth`. The second is the eval unit tests. The third is the strict documentation build. No GitLab CI run of the same jobs exists yet. |
+| NFR-MAINT-04 | `Implemented` | 1 green checkpoint must check every change. | The checkpoint has 2 checks, run 1 at a time. The first is the `check` script: `typecheck`, `lint`, `lint:mermaid`, `test` (the ingestion and evaluation tests included) and `synth`. The second is the strict documentation build. No GitLab CI run of the same jobs exists yet. |
 | NFR-MAINT-05 | `Implemented` | The application layer must run end to end with no AWS (fakes only). | `createFakeRouter()` wires the whole query path on fakes. |
 | NFR-MAINT-06 | `Implemented` | Ingestion tests must run with no AWS calls and no extra test packages. | The tests use vitest and in-memory fakes. The live suites are opt-in and skip without their variable. |
 | NFR-MAINT-07 | `Implemented` | A dependency must be added only when it removes more code than it adds or does platform work. No framework is banned by name. | The library strategy of ADR-0014. The dependencies are CDK, vitest, tsx, the AWS SDK clients and a few build and lint tools (`esbuild`, `eslint`, `typescript`, `jsonata`). |
@@ -382,7 +382,7 @@ Where it lives:
 | NFR-MAINT-01 | ESLint `no-restricted-imports` in `eslint.config.mjs`; `AGENTS.md` rule 3 | `tests/architecture/no-aws-in-core.architecture.test.ts`, `tests/architecture/interface-fake-coverage.architecture.test.ts` |
 | NFR-MAINT-02 | `src/implementations/fake/`; ADR-0012 | `tests/architecture/interface-fake-coverage.architecture.test.ts`, `answer-generation-fake-contract.test.ts` |
 | NFR-MAINT-03 | 19 suites in `tests/architecture/`, named `*.architecture.test.ts`; `AGENTS.md` rule 9 | The files |
-| NFR-MAINT-04 | `pnpm run check`; `cd eval && python3 -m unittest discover -s tests -t .`; `zensical build --strict`; `package.json`; `AGENTS.md` ("Workflow for a ticket") | The 3 commands |
+| NFR-MAINT-04 | `pnpm run check`; `zensical build --strict`; `package.json`; `AGENTS.md` ("Workflow for a ticket") | The 2 commands |
 | NFR-MAINT-05 | `src/compose.ts` | `src/compose.test.ts` |
 | NFR-MAINT-06 | `ingestion/tests/support/`; the live suites in `ingestion/tests/live/` | `ingestion/AGENTS.md`, `ingestion/tests/fake-s3.test.ts` |
 | NFR-MAINT-07 | `package.json`; ADR-0014 | ADR-0014 |

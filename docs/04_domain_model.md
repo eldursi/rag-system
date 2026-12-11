@@ -198,7 +198,7 @@ The table rows above stay short. Each term below has its full facts in a list.
 **Evaluation**
 
 - The sample set holds 28 starter cases over the sample corpus (`eval/evaluation_set.json`, `eval/pass_marks.json`).
-- The Deployer saves the company set in `eval/company/evaluation_set.json` and `eval/company/pass_marks.json`. That folder exists only in the company copy of this repository. The runner and `score.py` use the files when they exist (D-226).
+- The Deployer saves the company set in `eval/company/evaluation_set.json` and `eval/company/pass_marks.json`. That folder exists only in the company copy of this repository. The runner and the scorer (`eval/score.ts`) use the files when they exist (D-226).
 - D-213 says scores block nothing, but the current CI `eval-gate` can fail on supplied observations and block review. See `docs/ci-pipeline.md`.
 
 ## What stays ours, and why

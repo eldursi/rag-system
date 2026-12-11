@@ -22,18 +22,18 @@ holds the steps and the retrieved sources (`steps`, `retrievedSources`), which t
 - `evaluation_set.json`: the sample cases by category (28 today). `pass_marks.json`: per-category pass marks (placeholders).
 - `company/evaluation_set.json` and `company/pass_marks.json`: the company set and its pass marks (D-226). They exist
   only in the company GitLab copy of this repo; the Deployer makes them with the owner (`../DEPLOYER.md`, section 5).
-  When a company file exists, `run_live_eval.mjs` and `score.py` use it instead of the sample file
-  (`evalSetFiles` in `live-runner.mjs`, `eval_file` in `score.py`). `../tests/company-eval-set.test.ts` checks its shape.
+  When a company file exists, `run_live_eval.mjs` and `score.ts` use it instead of the sample file
+  (`evalSetFiles` in `live-runner.mjs`, the same rule in `score.ts`). `../tests/company-eval-set.test.ts` checks its shape.
 - `live-runner.mjs`: `/query` per case, then the audit record by `traceId`. Each case uses 1 unit of the daily cap.
   `run_live_eval.mjs` is its CLI. It holds the 1 copy of `parseBaseUrl`, `REQUEST_TIMEOUT_MS`, `diagnose` and
   `citesSource` (a path-boundary suffix match); `../scripts/quick-check.mjs` imports them,
-  and `scoring.py` `citation_hit` follows the same rule.
-- `score.py` and `scoring.py`: the offline scorer over an observations document. Exit 0 at the pass marks, 1 below
+  and `scoring.ts` calls `citesSource`, so the rule exists once.
+- `score.ts` and `scoring.ts`: the offline scorer over an observations document. Exit 0 at the pass marks, 1 below
   a pass mark, 2 inconclusive. `--set` and `--pass-marks` name other files.
-- `builtin_judges.py` and `aws_judges.py`: the opt-in Eval judge. `aws_judges.py` builds 3 spans per case (question and
-  answer, the passages as a tool call, the model call); `builtin_judges.py` sends them to `Evaluate`. The pipeline
+- `agentcore-judges.ts`: the opt-in Eval judge. It builds 3 spans per case (question and
+  answer, the passages as a tool call, the model call) and sends them to `Evaluate`. The pipeline
   is not an agent, so these spans are hand-built; AWS shows no example of that, but `Evaluate` scores them.
-- `draft_evaluation_set.py`: the evaluation set drafting assistant (D-172). Offline; it never runs on the answer path.
+- `draft-evaluation-set.ts`: the evaluation set drafting assistant (D-172). Offline; it never runs on the answer path.
 - `fixtures/`: small inputs for the scorer tests and the CI `eval-gate` job. Not owner inputs.
 - `../infra/lambdas/eval-runner`: the opt-in scheduled run (context `evalSchedule`, off by default, D-83). Cases run
   one after another, each up to 35 seconds, and the Lambda limit is 15 minutes: about 25 cases fit in the worst
@@ -43,10 +43,10 @@ holds the steps and the retrieved sources (`steps`, `retrievedSources`), which t
 - `pnpm run eval:live` (needs `RAG_BASE_URL`; `RAG_AUDIT_LOG_GROUP` adds the audit record). Example:
   `RAG_BASE_URL=".../prod/" RAG_AUDIT_LOG_GROUP=/rag/audit-retrieval EVAL_OBSERVATIONS_OUT=run.json pnpm run eval:live`.
   The audit read needs `logs:FilterLogEvents` on that log group.
-- `python3 eval/score.py --observations run.json [--judge agentcore]` (or env `EVAL_JUDGE=agentcore`; needs boto3 and
+- `pnpm run eval:score --observations run.json [--judge agentcore]` (or env `EVAL_JUDGE=agentcore`; needs
   `bedrock-agentcore:Evaluate`). Each answered case makes 4 `Evaluate` calls, and the question, answer and passages
   go to AgentCore in eu-west-1.
-- `python3 eval/draft_evaluation_set.py` (needs boto3, env `DRAFT_MODEL_ARN`, and `bedrock:InvokeModel` on that profile
+- `pnpm run eval:draft` (needs env `DRAFT_MODEL_ARN`, and `bedrock:InvokeModel` on that profile
   and its models). See the next section.
 
 ## Drafting evaluation set candidates (D-172)
@@ -54,13 +54,13 @@ The model is configuration (rule 2). Set `DRAFT_MODEL_ARN` to an `eu.` inference
 other value (rule 1). The owner chose the `eu.` Haiku 4.5 profile (about 0.004 USD a page). List the profiles with
 `aws bedrock list-inference-profiles --region eu-west-1`. Run from the repo root:
 ```bash
-DRAFT_MODEL_ARN=<eu. Haiku inference profile ARN> python3 eval/draft_evaluation_set.py \
+DRAFT_MODEL_ARN=<eu. Haiku inference profile ARN> pnpm run eval:draft \
   --corpus sample-corpus --pairs 5 --seed 0
 ```
 - Input: the `*.md` and `*.html` pages of a local folder (`--corpus`, default `sample-corpus/`). The source path is the
   path from the corpus root, like `expectSource`, or comes from the metadata `url` when there is one: from `spaces/`
   on for Confluence, the file path after `/-/blob/<branch>/` for GitLab. A Confluence page is rendered HTML (D-126):
-  the script reads its text with `html.parser`, not its markup. The script skips
+  the script reads its text with `htmlparser2`, not its markup. The script skips
   `*.metadata.json`, the root `README.md` and deprecated pages.
 - Company corpus: copy the Corpus bucket first, for example `aws s3 sync s3://<corpus bucket> ./company-corpus`,
   then pass `--corpus company-corpus --pages N`.
@@ -74,9 +74,8 @@ DRAFT_MODEL_ARN=<eu. Haiku inference profile ARN> python3 eval/draft_evaluation_
   to `evaluation_set.json` (or `company/evaluation_set.json`) by hand. Synthetic cases never replace harvested real questions.
 
 ## Tests that pin the rules
-- `tests/test_scoring.py`, `tests/test_score_cli.py`, `tests/test_builtin_judges.py`, `tests/test_aws_judges.py`
-  (fake client, no AWS) and `tests/test_draft_evaluation_set.py` (fake Converse client). Run:
-  `cd eval && python3 -m unittest discover -s tests -t .`
+- `scoring.test.ts`, `score.test.ts`, `agentcore-judges.test.ts` (fake client, no AWS) and
+  `draft-evaluation-set.test.ts` (fake Converse client). They run with `pnpm run check`.
 - `../tests/live-eval-script.test.ts`: the live runner against a stub API.
 - `../tests/evaluation-set-corpus.test.ts`: every evaluation set case still hits the seeded corpus, and its seeded metadata
   `url` matches with `citesSource` (D-179).
@@ -87,4 +86,4 @@ DRAFT_MODEL_ARN=<eu. Haiku inference profile ARN> python3 eval/draft_evaluation_
 - In API protection mode `secret-header` the runner sends no header and gets 403 (ADR-0020). Run it against a `none` deployment.
 - The `exact-identifier` label measures hybrid search on Identifier questions. There is no exact lookup (ADR-0024).
   Read the overall rate until the owner curates the set (D-226).
-- Without `--judge` the scorer needs no AWS and no boto3 (the CI `eval-gate` job relies on it). An Eval judge error makes the run inconclusive (exit 2).
+- Without `--judge` the scorer needs no AWS (the CI `eval-gate` job relies on it). An Eval judge error makes the run inconclusive (exit 2).

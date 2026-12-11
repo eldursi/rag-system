@@ -346,7 +346,7 @@ The stacks use roles and inline policies throughout. The code documents the nota
 
 ### 21. Amazon Bedrock AgentCore Evaluations (offline, opt-in)
 
-An evaluator can score a run offline on a laptop with `eval/score.py --judge agentcore`. The script calls `Evaluate` with 4 built-in Eval judges for each answered case, and it reads the run's observations document. The built-in judges are in `eval/builtin_judges.py`. No stack deploys anything for it, and it is not a runtime dependency.
+An evaluator can score a run offline on a laptop with `pnpm run eval:score --judge agentcore`. The script calls `Evaluate` with 4 built-in Eval judges for each answered case, and it reads the run's observations document. The built-in judges are in `eval/agentcore-judges.ts`. No stack deploys anything for it, and it is not a runtime dependency.
 
 ---
 

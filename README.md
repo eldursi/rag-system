@@ -43,12 +43,11 @@ Status lives in the ticket `Status:` lines under `.scratch/` and in [`docs/decis
 ./scripts/toolchain-check.sh                                            # toolchain check, 1 PASS or FAIL per tool
 pnpm install --frozen-lockfile
 pnpm run check    # typecheck -> eslint -> mermaid lint -> vitest (unit + architecture) -> cdk synth
-(cd eval      && python3 -m unittest discover -s tests -t .)
 zensical build --strict                                         # the only check on documentation links
 (cd frontend  && pnpm install --frozen-lockfile && pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run pack:check)
 ```
 
-- `pnpm run check` does not cover the frontend, the Python eval suite or the documentation build.
+- `pnpm run check` does not cover the frontend or the documentation build.
 - Read the vitest test count, not only the exit code: "no tests" means a broken install (`pnpm install --frozen-lockfile` fixes it).
 - The same commands are the CI jobs ([`docs/ci-pipeline.md`](docs/ci-pipeline.md)). The GitLab pipeline has not run. The repository remote is GitHub, which does not run `.gitlab-ci.yml`.
 

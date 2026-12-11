@@ -250,7 +250,7 @@ Use it after slide 86, or with the appendix (slide 87, then `g` and the slide nu
 3. **What does a passing evaluation case prove?**
    That the expected page was cited, or the system refused when it should, and with judges on, faithfulness
    above 0.75. Correctness and relevance scores are reported, not enforced.
-   Evidence: EVAL-01; `eval/scoring.py:24, 67-68`. Status: open (decision 4 on slide 86).
+   Evidence: EVAL-01; `FAITHFULNESS_FAILS_AT` and `scoreCase` in `eval/scoring.ts`. Status: open (decision 4 on slide 86).
 
 4. **Why was hybrid kept when faithfulness fell to 0.983?**
    The drop is one case. Semantic-only refused it on both runs; hybrid answered it correctly with a small
@@ -258,7 +258,7 @@ Use it after slide 86, or with the appendix (slide 87, then `g` and the slide nu
    0.983 is the factual-category mean over answered cases: (14 x 1.0 + 0.75) / 15. A refusal has no judge
    score, so semantic-only's 1.000 covers the 14 it answered. How the 2 runs were combined is not recorded.
    Two cases (ce1, ce4) may have been reworded after the comparison (EVAL-04).
-   Evidence: D-180; AI-01; `aggregate` in `eval/scoring.py`. Status: decided; revisit on the company set.
+   Evidence: D-180; AI-01; `aggregate` in `eval/scoring.ts`. Status: decided; revisit on the company set.
 
 5. **Why Claude Haiku 4.5?**
    Availability in the EU: Sonnet 4.5 is marked Legacy there. Not compared on quality; the decision log says
@@ -291,10 +291,10 @@ Use it after slide 86, or with the appendix (slide 87, then `g` and the slide nu
    set from, every wrong answer scored 0.75 or lower and every correct answer 1.0. An earlier custom judge was
    dropped because it caught no fault the AWS judges missed. The judges have not been checked against
    content-owner reference answers on company data.
-   Evidence: `eval/scoring.py:23-24`; D-155; EVAL-01. Status: open; compare with approved company answers.
+   Evidence: `FAITHFULNESS_FAILS_AT` in `eval/scoring.ts`; D-155; EVAL-01. Status: open; compare with approved company answers.
 
 11. **If hybrid was adopted with a 0.75 answer, does a 0.75 answer pass an evaluation case?**
    No. With the judges on, a faithfulness score of 0.75 or below fails the case, and refusing an answerable
    case fails it too, so case c4 fails under either retriever. Adopting hybrid chose between two retrievers;
    it did not accept that answer as passing.
-   Evidence: `eval/scoring.py:24, 58-70`; D-180. Status: decided (verified in code).
+   Evidence: `FAITHFULNESS_FAILS_AT` and `scoreCase` in `eval/scoring.ts`; D-180. Status: decided (verified in code).

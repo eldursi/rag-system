@@ -45,7 +45,7 @@ An unanswerable question gets an honest refusal, and a request with empty text g
 For manual calls, a Bruno collection holds ready-made requests to `/query` and `/feedback`. The check script is `scripts/quick-check.mjs`, the collection is in `bruno/rag-system/`, and `bruno/README.md` explains it.
 
 **CI verification jobs (`stage: validate` in `.gitlab-ci.yml`).** CI means continuous integration:
-the automatic checks that the pipeline defines for every change. The pipeline is defined but has never run. The jobs are `backend`, `eval-harness`,
+the automatic checks that the pipeline defines for every change. The pipeline is defined but has never run. The jobs are `backend`,
 `eval-gate`, `documentation` and `frontend`. Each job can run by hand with the command in its definition.
 A test, `tests/doc-drift.test.ts`, fails if a job is missing from this list.
 

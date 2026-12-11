@@ -2,7 +2,7 @@
 // set through the deployed /query API with the same runner module as the CLI
 // (`eval/live-runner.mjs`), reads each audit record by traceId, and logs one `eval-run` line holding
 // the exit code and the observations document. Score that document offline, optionally with the AgentCore judges,
-// using `python3 eval/score.py --observations <file> [--judge agentcore]`.
+// using `pnpm run eval:score --observations <file> [--judge agentcore]`.
 //
 // The evaluation set and pass marks are copied next to this bundle at synth time, so a change to either ships
 // with the next deploy and is never compiled into code.

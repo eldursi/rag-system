@@ -5,7 +5,7 @@
 //
 // Per case it scores Citation recall (the expected source is cited) or Refusal correctness, and
 // reports both per category against the pass marks. It also returns an observations document, which the
-// offline scorer (`score.py`) re-scores, optionally adds the AgentCore judges to, and gates on in CI.
+// offline scorer (`score.ts`) re-scores, optionally adds the AgentCore judges to, and gates on in CI.
 //
 // No file system, no process exit and no AWS SDK here: the CLI (`run_live_eval.mjs`) and the
 // scheduled runner Lambda (`infra/lambdas/eval-runner`) supply those.
@@ -62,7 +62,7 @@ export function diagnose(status, kind) {
 
 // Citation match: the cited URI ends with the expected source (a path suffix) on a path boundary,
 // so `a/b.md` matches `.../a/b.md` but not `.../xa/b.md`. A trailing slash on the URI is ignored.
-// `eval/scoring.py` `citation_hit` follows the same rule.
+// `eval/scoring.ts` calls this function, so the rule exists once.
 export function citesSource(uri, expectSource) {
   if (!uri || !expectSource) return false;
   const u = uri.replace(/\/$/, '');

@@ -16,8 +16,7 @@ They run in this order. The `validate` jobs need no AWS credentials, and they ru
 | Job | Stage | Image | Runs | When |
 |-----|-------|-------|------|------|
 | `backend` | validate | `node:24` | `pnpm install --frozen-lockfile`, then `pnpm run check` (typecheck, lint, mermaid lint, vitest, `cdk synth`) | every branch pipeline |
-| `eval-harness` | validate | `python:3.14` | the same unittest command in `eval/` | every branch pipeline |
-| `eval-gate` | validate | `python:3.14` | `score.py` must exit 1 on the below-pass-mark fixture; if `EVAL_OBSERVATIONS` is set, `score.py` scores that file and fails below a pass mark | every branch pipeline |
+| `eval-gate` | validate | `node:24` | `pnpm run eval:score` must exit 1 on the below-pass-mark fixture; if `EVAL_OBSERVATIONS` is set, it scores that file and fails below a pass mark | every branch pipeline |
 | `documentation` | validate | `python:3.14` | `pip install -r requirements-docs.txt`, then `zensical build --clean --strict` | every branch pipeline |
 | `frontend` | validate | `node:24` | in `frontend/`: install, `lint`, `typecheck`, `test`, `pack:check` (packs both Backstage plugin tarballs and checks they install alone) | every branch pipeline |
 | `deployment:review` | review | `node:24-bookworm` | installs AWS CLI v2 and pnpm, then `pnpm run deploy:review`; writes `deployment-review.json` | manual, with the production rules (below) |
@@ -79,13 +78,12 @@ First run `./scripts/toolchain-check.sh`. Then run the commands below, one at a 
 ```bash
 pnpm install --frozen-lockfile
 pnpm run check                                        # job: backend (also runs the ingestion tests)
-(cd eval && python3 -m unittest discover -s tests -t .)        # job: eval-harness
 python3 -m pip install -r requirements-docs.txt
 zensical build --strict                                # job: documentation
 ```
 
-The `eval-gate` job runs `python3 score.py` from `eval/` against `fixtures/evaluation_set.json`, `fixtures/pass_marks.json` and `fixtures/observations-below-pass-mark.json`. It expects exit code 1.
-When `EVAL_OBSERVATIONS` is set, the job also scores that run, and a below-mark score fails the validate stage and blocks deployment review.
+The `eval-gate` job runs `pnpm run eval:score` from the repository root against `eval/fixtures/evaluation_set.json`, `eval/fixtures/pass_marks.json` and `eval/fixtures/observations-below-pass-mark.json`. It expects exit code 1.
+When `EVAL_OBSERVATIONS` is set, the job also scores that run (the variable holds a path from the repository root), and a below-mark score fails the validate stage and blocks deployment review.
 This conflicts with D-213, which says evaluation scores block no release. The pipeline has not run in the destination project. Resolve the conflict before relying on either behaviour.
 
 For the frontend job, run `cd frontend && pnpm install --frozen-lockfile && pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run pack:check`.

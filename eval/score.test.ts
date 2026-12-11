@@ -1,0 +1,154 @@
+// The offline gate the CI `eval-gate` job runs: exit 0 at the pass marks, 1 below a pass mark, 2 inconclusive.
+// Ported from the Python test_score_cli.py. `main` takes its judge factory, environment and output as parameters.
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import type { Judge, JudgeScore } from './agentcore-judges.js';
+import { main } from './score.js';
+
+const FIXTURES = fileURLToPath(new URL('./fixtures/', import.meta.url));
+const fixture = (name: string): string => join(FIXTURES, name);
+const BASE = ['--set', fixture('evaluation_set.json'), '--pass-marks', fixture('pass_marks.json')];
+
+async function run(args: string[], deps: Parameters<typeof main>[1] = {}) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await main(args, { env: {}, out: (l) => out.push(l), err: (l) => err.push(l), ...deps });
+  return { code, out: out.join('\n'), err: err.join('\n') };
+}
+
+const score = (faithfulness: number, refusal = 'No'): JudgeScore => ({ faithfulness, correctness: 1, relevance: 0.5, refusal, reason: 'reason' });
+
+describe('offline gate', () => {
+  it('a run at its bars passes', async () => {
+    const r = await run([...BASE, '--observations', fixture('observations-at-pass-mark.json')]);
+    expect(r.code, r.out + r.err).toBe(0);
+    expect(r.out).toContain('GATE: PASSED');
+  });
+
+  it('a below-bar run fails and names the category', async () => {
+    const r = await run([...BASE, '--observations', fixture('observations-below-pass-mark.json')]);
+    expect(r.code, r.out + r.err).toBe(1);
+    expect(r.out).toMatch(/refusal .*BELOW PASS MARK/);
+    expect(r.out).toContain('GATE: FAILED');
+  });
+
+  it('a run with an unanswered case is inconclusive, not below bar', async () => {
+    const observations = JSON.parse(readFileSync(fixture('observations-at-pass-mark.json'), 'utf8'));
+    observations.cases[0] = { id: observations.cases[0].id, httpStatus: 429 };
+    const path = join(mkdtempSync(join(tmpdir(), 'score-')), 'obs.json');
+    writeFileSync(path, JSON.stringify(observations));
+    const r = await run([...BASE, '--observations', path]);
+    expect(r.code, r.out + r.err).toBe(2);
+    expect(r.out).toContain('INCONCLUSIVE');
+  });
+
+  it('without the opt-in the scorer makes no AWS call: the judge factory is never called', async () => {
+    let built = 0;
+    const r = await run([...BASE, '--observations', fixture('observations-at-pass-mark.json')], {
+      judgeFactory: () => {
+        built += 1;
+        return async () => score(1);
+      },
+    });
+    expect(r.code, r.out + r.err).toBe(0);
+    expect(built).toBe(0);
+  });
+
+  it('an unknown judge is a usage error', async () => {
+    const r = await run([...BASE, '--observations', fixture('observations-at-pass-mark.json'), '--judge', 'my-own']);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain('agentcore');
+  });
+
+  it('an empty --judge value does not fall back to EVAL_JUDGE and is a usage error', async () => {
+    let built = 0;
+    const r = await run([...BASE, '--observations', fixture('observations-at-pass-mark.json'), '--judge', ''], {
+      env: { EVAL_JUDGE: 'agentcore' },
+      judgeFactory: () => {
+        built += 1;
+        return async () => score(1);
+      },
+    });
+    expect(r.code).toBe(2);
+    expect(built).toBe(0);
+  });
+
+  it('the old judge model flag is gone', async () => {
+    const r = await run([...BASE, '--observations', fixture('observations-at-pass-mark.json'), '--judge-model-arn', 'arn:x']);
+    expect(r.code).toBe(2);
+  });
+
+  it('a missing --observations is a usage error', async () => {
+    const r = await run(BASE);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain('--observations');
+  });
+
+  it('an unreadable or invalid JSON file exits 2 and names the file', async () => {
+    const bad = join(mkdtempSync(join(tmpdir(), 'score-')), 'bad.json');
+    writeFileSync(bad, '{not json');
+    for (const path of [bad, join(tmpdir(), 'does-not-exist-score.json')]) {
+      const r = await run([...BASE, '--observations', path]);
+      expect(r.code, path).toBe(2);
+      expect(r.err, path).toContain(path);
+    }
+  });
+});
+
+describe('agentcore judge run', () => {
+  const judged = (faithfulness: number, refusal = 'No', extra: string[] = [], env: Record<string, string> = {}) => {
+    const regions: string[] = [];
+    const judge: Judge = async () => score(faithfulness, refusal);
+    return run([...BASE, '--observations', fixture('observations-at-pass-mark.json'), ...extra], {
+      env,
+      judgeFactory: (region) => {
+        regions.push(region);
+        return judge;
+      },
+    }).then((r) => ({ ...r, regions }));
+  };
+
+  it('faithfulness and the refusal label are printed per case', async () => {
+    const r = await judged(1, 'Yes', ['--judge', 'agentcore']);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain('faithfulness=1');
+    expect(r.out).toContain('refusal=Yes');
+    expect(r.regions).toEqual(['eu-west-1']);
+  });
+
+  it('a faithfulness of 0.75 fails the gate', async () => {
+    const r = await judged(0.75, 'No', ['--judge', 'agentcore']);
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain('GATE: FAILED');
+  });
+
+  it('EVAL_JUDGE turns the judge on, and --region is passed on', async () => {
+    const r = await judged(1, 'No', ['--region', 'eu-central-1'], { EVAL_JUDGE: 'agentcore' });
+    expect(r.regions).toEqual(['eu-central-1']);
+  });
+
+  it('the flag wins over EVAL_JUDGE', async () => {
+    const r = await judged(1, 'No', ['--judge', 'agentcore'], { EVAL_JUDGE: 'my-own' });
+    expect(r.code).toBe(0);
+  });
+});
+
+describe('company set', () => {
+  // The deployer's company set at `eval/company/` wins over the sample set when it exists.
+  const runIn = async (evalDir: string) => (await run(['--observations', fixture('observations-at-pass-mark.json')], { evalDir })).code;
+
+  it('the scorer uses the company set and pass marks when they exist', async () => {
+    const evalDir = mkdtempSync(join(tmpdir(), 'score-eval-'));
+    // The sample pass marks ask for every factual case: the fixture run is below them.
+    writeFileSync(join(evalDir, 'evaluation_set.json'), readFileSync(fixture('evaluation_set.json')));
+    writeFileSync(join(evalDir, 'pass_marks.json'), JSON.stringify({ factual: 1, refusal: 1 }));
+    expect(await runIn(evalDir)).toBe(1);
+    mkdirSync(join(evalDir, 'company'));
+    writeFileSync(join(evalDir, 'company', 'evaluation_set.json'), readFileSync(fixture('evaluation_set.json')));
+    writeFileSync(join(evalDir, 'company', 'pass_marks.json'), readFileSync(fixture('pass_marks.json')));
+    expect(await runIn(evalDir)).toBe(0);
+  });
+});

@@ -570,7 +570,7 @@ graph TD
     end
 
     subgraph laptop["Laptop - offline, deploys nothing"]
-        AGC["eval/score.py --judge agentcore - AgentCore built-in Eval judges, opt-in"]
+        AGC["pnpm run eval:score --judge agentcore - AgentCore built-in Eval judges, opt-in"]
     end
 
     ILC -.->|"logs Bedrock<br/>model calls in<br/>the account and<br/>Region"| MOD
