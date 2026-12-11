@@ -1,7 +1,7 @@
 # 00f — Deployer: configure and deploy dev in the new account
 
 Status: ready-for-human
-Blocked by: 14, 21, 39, 42
+Blocked by: 14, 21, 39
 Plan row: R27 (agent ready)
 Spec: ../spec.md
 

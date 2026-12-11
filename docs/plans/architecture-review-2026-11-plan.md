@@ -29,7 +29,7 @@ Order: R4, R14, R15 and the R26 parts; R27 (ticket 00f) last.
 | R4 | Choose the generation model and the Non-answer check model on the golden set. | A recorded eval run per candidate in `eval/`; `modelArn` and `nonAnswerCheckModelArn` set from it. | 14 |
 | R14 | Retrieval accuracy on S3 Vectors. Hybrid search is the only retrieval path (D-235). Measure Frankfurt reranking on the Converse path against it. Native query decomposition was removed with the earlier answer path (D-203). | Golden-set results with cost and p95 latency per lever; losers switched off. | 21 |
 | R15 (threshold) | Calibrate the 0.7 grounding threshold. The guardrail filters are built ([D-125](../decision-log.md#d-125)). | Threshold set from the company evaluation set (D-226). | 14 |
-| R26 (parts) | The exact-ID table is retired ([D-268](../decision-log.md#d-268), ADR-0024). Keep the runtime answerability judge only if the golden set shows it pays for its model call. | Each result recorded with evidence; a removal has a decision-log entry and no leftover code. | 42 (39 is moot after D-268) |
+| R26 (parts) | The exact-ID table is retired ([D-268](../decision-log.md#d-268), ADR-0024). The Non-answer check stays, because D-294 needs it; its cost is checked after go-live ([D-298](../decision-log.md#d-298)). | Each result recorded with evidence. | 42, done (39 is moot after D-268) |
 | R27 (00f) | A verified dev deploy in a new account from a fresh clone. | Fresh clone, doctor PASS, preflight PASS, dev deploy, documented smoke result. | 00f |
 
 ## Open questions (owner)
