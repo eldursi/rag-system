@@ -632,7 +632,7 @@ The Answer policy is the 1 check that every answer passes, and the only groundin
 
 A refusal is a `200` with `refused: true` and 1 of 3 texts:
 
-- `REFUSAL_TEXT` is `"I couldn't find an answer to this in the docs."`. It covers grounding refusals and the other refusal paths.
+- `REFUSAL_TEXT` is `"I couldn't find an answer to this in the docs."`. It covers grounding refusals and the other refusal paths, except a non-answer, which shows the model's own reply.
 - `GUARDRAIL_BLOCK_TEXT` is `"I can't help with this request."`. It replaces the first text when the input guardrail blocks the question.
 - A reply that the Non-answer check judges a non-answer is also `refused: true`, but its text is the model's own reply. If that reply
   equals `GUARDRAIL_BLOCK_TEXT`, the text is `REFUSAL_TEXT`.

@@ -53,7 +53,7 @@ The system has **no OpenSearch Serverless collection, no Aurora/pgvector and no 
 
 A guardrail is a Bedrock filter that checks text. We use 2 of them, and each does a different job.
 
-The grounding guardrail checks the finished answer against the retrieved sources. It has 1 contextual grounding filter that blocks an answer when its grounding score falls below a threshold of 0.7, which a setting can override. It uses the Standard tier through the EU guardrail profile. CloudFormation cannot set the grounding tier, so a custom resource creates the guardrail, updates it with the full policy every time, and deletes it. The system uses this guardrail only after the answer, through `ApplyGuardrail`, and runs 1 grounding check per answer. No retrieval call attaches it in the same call.
+The grounding guardrail checks the finished answer against the retrieved sources. It has 1 contextual grounding filter that blocks an answer when its grounding score falls below a threshold of 0.6 in production (the code default is 0.7, and a setting overrides it). It uses the Standard tier through the EU guardrail profile. CloudFormation cannot set the grounding tier, so a custom resource creates the guardrail, updates it with the full policy every time, and deletes it. The system uses this guardrail only after the answer, through `ApplyGuardrail`, and runs 1 grounding check per answer. No retrieval call attaches it in the same call.
 
 The input-output guardrail checks the question and masks personal data in the answer. On the question, it checks for prompt attacks at HIGH strength and for 5 kinds of harmful content with the action BLOCK. Sexual and hate content use HIGH, and violence, insults and misconduct use MEDIUM. On the answer, it masks 6 types of personal data with the action ANONYMIZE. It does not mask names, emails, phones or usernames. It has no grounding filter. The answer generation step sends it in each answer `Converse` call, with only the question as guard content.
 
@@ -61,7 +61,7 @@ A setting chooses the tier of the input-output guardrail: `classic` (the default
 
 | Name | Resources | Detail |
 |---|---|---|
-| Grounding guardrail | `GroundingGuardrail` (an `AwsCustomResource`, name `rag-grounding-guardrail`) and `GuardrailVersion` (`CfnGuardrailVersion`) | 1 `contextualGroundingPolicyConfig` filter `{ type: 'GROUNDING', threshold: 0.7 (overridable), action: 'BLOCK', enabled: true }`. Called from `src/implementations/bedrock/guardrails-grounding.ts` |
+| Grounding guardrail | `GroundingGuardrail` (an `AwsCustomResource`, name `rag-grounding-guardrail`) and `GuardrailVersion` (`CfnGuardrailVersion`) | 1 `contextualGroundingPolicyConfig` filter `{ type: 'GROUNDING', threshold: 0.6 in production, 0.7 code default (overridable), action: 'BLOCK', enabled: true }`. Called from `src/implementations/bedrock/guardrails-grounding.ts` |
 | Input-output guardrail | `InputOutputGuardrail` (name `rag-input-output-guardrail-s3-vectors`) and `InputOutputGuardrailVersion` | Masking uses `OUTPUT_PII_ENTITIES`. `ConverseGeneration` passes `IO_GUARDRAIL_ID` and `IO_GUARDRAIL_VERSION`. [D-118](../decision-log.md#d-118) and [D-125](../decision-log.md#d-125) give the reasons for the masked types |
 | Tier setting | Context `guardrailTier` | `crossRegionConfig` with `eu.guardrail.v1:0` |
 

@@ -8,8 +8,8 @@
 //   citation check: parseCitationMarkers in converse-generation.ts (each [n] must name a numbered
 //     chunk) and AnswerPolicy.finalise (answer-policy.ts: no citation that resolves means refuse);
 //   grounding: AnswerPolicy.finalise calls GuardrailsGrounding (ApplyGuardrail on the grounding
-//     guardrail, threshold 0.7 from contracts/query-settings.ts groundingThreshold) with the cited chunks;
-//   non-answer check: bedrock-non-answer-check.ts, 1 more model call.
+//     guardrail, threshold 0.6 in production.json, code default 0.7, contracts/query-settings.ts groundingThreshold) with the cited chunks;
+//   non-answer check: bedrock-non-answer-check.ts, 1 more model call; a non-answer shows the model's own reply, counted as refused.
 // Refusal texts: GUARDRAIL_BLOCK_TEXT and REFUSAL_TEXT (src/modules/answering/answer-policy.ts).
 // Steps: 0 overview, the 3 Guardrails points lit · 1 question screen · 2 the model's answer ·
 // 3 PII masking · 4 citation check · 5 grounding · 6 non-answer · 7 answer · 8 every refusal.
@@ -27,12 +27,13 @@ const Y2 = 276 // Query Lambda row
 const G = { w: 190, h: 92 } // a Guardrails node
 const BLOCKED = "I can't help with this request."
 const REFUSAL = "I couldn't find an answer to this in the docs."
+const OWN_REPLY = "The model's own reply"
 
 // The 3 places Amazon Bedrock Guardrails acts. Lit on arrival and on its own step.
 const guards = [
   { x: 276, y: Y1, label: 'Screens the question', sub: 'attacks, harmful content', hi: [0, 1] },
   { x: 734, y: Y1, label: 'Masks sensitive data', sub: 'in the answer', hi: [0, 3] },
-  { x: 604, y: Y2, label: 'Grounding check', sub: 'score 0.7 or more', hi: [0, 5] },
+  { x: 604, y: Y2, label: 'Grounding check', sub: 'score 0.6 or more', hi: [0, 5] },
 ]
 const lit = (hi: Hi) => isHi(s.value, hi)
 
@@ -42,10 +43,10 @@ const captions = [
   "The model's answer, before the checks: each fact cites a chunk, as [1]",
   'Guardrails masks 6 kinds of sensitive data in the answer',
   'Our code checks that each [n] points to a chunk we retrieved',
-  'Grounding: scored 0 to 1 against the cited chunks; below 0.7 it blocks',
+  'Grounding: scored 0 to 1 against the cited chunks; below 0.6 it blocks',
   'Non-answer check: 1 more model call asks if it really answers',
   'All checks pass: the answer goes out with citations',
-  'Every failed check returns a fixed sentence, never part of an answer',
+  "Every failed check refuses; only a non-answer shows the model's own reply",
 ]
 </script>
 
@@ -98,12 +99,17 @@ const captions = [
 
     <!-- refusal of an answer that fails a check -->
     <AEdge d="M800,316 L800,356" kind="r" :at="4" :hi="[4, 8]" label="bad or no [n]" :lx="794" :ly="340" anchor="end" :size="14" />
-    <AEdge d="M604,322 L604,356" kind="r" :at="5" :hi="[5, 8]" label="below 0.7" :lx="598" :ly="342" anchor="end" :size="14" />
+    <AEdge d="M604,322 L604,356" kind="r" :at="5" :hi="[5, 8]" label="below 0.6" :lx="598" :ly="342" anchor="end" :size="14" />
     <AEdge d="M400,316 L400,356" kind="r" :at="6" :hi="[6, 8]" label="not an answer" :lx="394" :ly="340" anchor="end" :size="14" />
     <g class="anim-node" :class="{ 'is-hidden': s < 4 }" :opacity="s >= 4 ? 1 : 0">
-      <rect x="330" y="360" width="548" height="40" rx="9" :fill="lit([4, 5, 6, 8]) ? 'var(--tint-amber)' : 'var(--card)'" stroke="var(--amber)"
-        :stroke-width="lit([4, 5, 6, 8]) ? 3 : 2" class="anim-fade" />
-      <text x="604" y="386" text-anchor="middle" font-weight="650" style="font-size: 15px">"{{ REFUSAL }}"</text>
+      <rect x="486" y="360" width="392" height="40" rx="9" :fill="lit([4, 5, 8]) ? 'var(--tint-amber)' : 'var(--card)'" stroke="var(--amber)"
+        :stroke-width="lit([4, 5, 8]) ? 3 : 2" class="anim-fade" />
+      <text x="682" y="386" text-anchor="middle" font-weight="650" style="font-size: 15px">"{{ REFUSAL }}"</text>
+    </g>
+    <g class="anim-node" :class="{ 'is-hidden': s < 6 }" :opacity="s >= 6 ? 1 : 0">
+      <rect x="292" y="360" width="184" height="40" rx="9" :fill="lit([6, 8]) ? 'var(--tint-amber)' : 'var(--card)'" stroke="var(--amber)"
+        :stroke-width="lit([6, 8]) ? 3 : 2" class="anim-fade" />
+      <text x="384" y="386" text-anchor="middle" font-weight="650" style="font-size: 15px">{{ OWN_REPLY }}</text>
     </g>
   </AnimStage>
 </template>

@@ -81,7 +81,7 @@ An invariant is a rule that tests check.
   It runs once, after generation, with all 3 inputs: source, query and answer.
   The in-call guardrail on `ConverseGeneration` checks input and PII only. It is not a grounding check.
   The threshold is provisional.
-- **R1 - Refusal:** when the Evidence is not enough, the system says "I couldn't find an answer to this in the docs." instead of guessing.
+- **R1 - Refusal:** when the Evidence is not enough, the system says "I couldn't find an answer to this in the docs." instead of guessing. A non-answer shows the model's own reply, counted as refused.
   It writes the reason to the audit log as a Step.
 - **F1 - Freshness:** a removal marker takes effect after a successful indexing job. Until then, old vectors can still appear in answers.
   When access must stop immediately, use the [urgent withdrawal procedure](RUNBOOK.md#content-pause-blocks-every-answer).

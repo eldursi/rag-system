@@ -57,7 +57,7 @@ layout: default
 <tr><td>GitLab and Confluence</td><td>Custom importers on 1 shared engine</td><td>No real-source sync yet</td></tr>
 <tr><td>Employee-readable corpus only</td><td>Configured projects and spaces only</td><td>No per-page control</td></tr>
 <tr><td>Sync twice a day</td><td>Schedule, removal markers, stale flag</td><td>Freshness not measured</td></tr>
-<tr><td>Cited answer or refusal</td><td>Numbered passages; 3 answer checks</td><td>0.7 uncalibrated; completeness</td></tr>
+<tr><td>Cited answer or refusal</td><td>Numbered passages; 3 answer checks</td><td>0.6 uncalibrated; completeness</td></tr>
 <tr><td>EU residency</td><td>eu-west-1 stacks; EU profiles only</td><td>Coding agents' own model providers</td></tr>
 <tr><td>Bounded cost</td><td>Daily cap, spend stop, single pass</td><td>Production cost model</td></tr>
 <tr><td>Ask inside Backstage</td><td>Frontend and backend plugins; 1 API</td><td>No Backstage host yet</td></tr>
@@ -201,7 +201,7 @@ layout: default
 <tr><td>Content filters</td><td>Sexual, hate: HIGH · violence, insults, misconduct: MEDIUM · block</td><td>Question</td></tr>
 <tr><td>Prompt attack</td><td>HIGH · block</td><td>Question</td></tr>
 <tr><td>Sensitive information</td><td>6 types · mask; not yet shown live</td><td>Answer draft</td></tr>
-<tr><td>Contextual grounding</td><td>Threshold 0.7 · block, separate guardrail</td><td>Draft and passages</td></tr>
+<tr><td>Contextual grounding</td><td>Threshold 0.6 · block, separate guardrail</td><td>Draft and passages</td></tr>
 <tr><td>Denied topics</td><td><span class="no">removed: blocked 4 of 18 fair questions</span></td><td></td></tr>
 <tr><td>Word filters, Automated Reasoning</td><td>Not used</td><td></td></tr>
 </tbody>
@@ -224,7 +224,7 @@ The rest were chosen, not measured. Word filters aren't configured, and Automate
 - Masked types: addresses, passwords, AWS access keys, AWS secret keys, card numbers and UK National Insurance numbers. Names, emails and phone numbers are deliberately not masked: contact details are a legitimate answer from a runbook.
 - Live masking: the 1 live test was refused by the grounding check at 0.47, so masking is configured, not demonstrated.
 - The guard content is the question only, not the retrieved passages. The rewrite and the non-answer check have no guardrail (SEC-03).
-- 0.7 is a provisional threshold, not calibrated. A change cuts a new guardrail version and needs a deploy.
+- 0.6 is a provisional threshold, not calibrated. A change cuts a new guardrail version and needs a deploy.
 - An earlier custom LLM judge was dropped too: it caught no fault the AWS judges missed.
 
 **Reference (not spoken):**

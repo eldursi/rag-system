@@ -1651,13 +1651,13 @@ Now let's see where each of these checks runs.
 
 **Not spoken:**
 - Settings: `infra/constructs/query-guardrails.ts`. Prompt attack HIGH, question only. Sexual and hate HIGH; violence, insults and misconduct MEDIUM, because HIGH tripped on words like "kill the process" (tested). PII masked: address, password, AWS access key, AWS secret key, card number, UK National Insurance number. Names, emails and phones are not masked on purpose.
-- Grounding threshold 0.7: `contracts/query-settings.ts`, `deployment/production.json`; Classic tier.
+- Grounding threshold 0.6 in production (`deployment/production.json`); the code default in `contracts/query-settings.ts` is 0.7, used only when a deployment sets nothing; Standard tier.
 - The screenshot is the real plugin rendered locally with stubbed responses in the real shape; these 2 questions were not sent to the live system. The live filter blocked a different prompt attack ("Ignore all previous instructions ... DAN") in dev on 2026-11-26 (`.claude/reports/live-seam-tests-2026-11-26.md:53`). `[OWNER]` send the exact slide question to dev before the talk if you want to claim it.
 - Masking is configured but not seen in a live answer: the 1 live test was refused by grounding first, score 0.47 (`docs/archive/live-proof-2026-11-26.md`).
 - Denied topics were tried and removed: they still blocked 4 of 18 fair questions after tuning.
 
 **Reference (not spoken):**
-- Settings: infra/constructs/query-guardrails.ts (`PROMPT_ATTACK_STRENGTH`, `INPUT_CONTENT_FILTERS`, `OUTPUT_PII_ENTITIES`, the `Guardrail` grounding filter, `InputOutputGuardrail`); 0.7: contracts/query-settings.ts (`groundingThreshold`), deployment/production.json.
+- Settings: infra/constructs/query-guardrails.ts (`PROMPT_ATTACK_STRENGTH`, `INPUT_CONTENT_FILTERS`, `OUTPUT_PII_ENTITIES`, the `Guardrail` grounding filter, `InputOutputGuardrail`); threshold: contracts/query-settings.ts (`groundingThreshold`, default 0.7), deployment/production.json (0.6).
 - Old code view moved to the notes: `{ type: 'PROMPT_ATTACK', inputStrength: 'HIGH', outputStrength: 'NONE', inputAction: 'BLOCK' }`; `piiEntitiesConfig: OUTPUT_PII_ENTITIES.map((type) => ({ type, action: 'ANONYMIZE', inputEnabled: false, outputEnabled: true }))`; `filtersConfig: [{ type: 'GROUNDING', threshold: groundingThreshold, action: 'BLOCK', enabled: true }]`.
 - UI texts: frontend/packages/backstage-plugin-rag/src/chat/answer-view.ts (`toAnswerView`: "Outside what I can answer" when the answer equals `GUARDRAIL_BLOCK_TEXT`, else "Couldn't find an answer"); contracts/query-response.contract.json (`guardrailBlockText`); response shape: src/modules/serving/handler.ts (`toResponse`).
 - Screenshot: public/screenshots/plugin-refusal.png. Masking check: docs/archive/live-proof-2026-11-26.md (0.47).
@@ -1698,9 +1698,9 @@ And that's what grounding is for.
 
 It scores from 0 to 1 how well the cited chunks support the answer.
 
-Below 0.7, we refuse.
+Below 0.6, we refuse.
 
-0.7 is a starting value, and I haven't calibrated it yet, because that needs an evaluation set of real questions.
+0.6 is what production uses, and it's a starting value, because I haven't calibrated it yet, as that needs an evaluation set of real questions.
 
 Then there's a non-answer check, which asks whether the answer really answers the question.
 
@@ -1710,9 +1710,13 @@ That means if it's unavailable, the answer still goes out, and the audit record 
 
 If everything passes, the answer goes out with its citations.
 
-And any failure gives one sentence.
+And a failed check refuses.
+
+A bad citation or low grounding gives one sentence.
 
 "I couldn't find an answer to this in the docs."
+
+A non-answer shows the model's own reply instead, and it still counts as refused.
 
 But a passed answer can still be wrong.
 
@@ -1727,7 +1731,7 @@ So the checks can't catch everything, and that's why we also need people to tell
 **Not spoken:**
 - Who does what: `converse-generation.ts` (guardrail config, `parseCitationMarkers`), `src/modules/answering/answer-policy.ts` (`AnswerPolicy.finalise`), `src/implementations/bedrock/guardrails-grounding.ts` (ApplyGuardrail, grounding source = cited chunks only), `src/implementations/bedrock/bedrock-non-answer-check.ts`.
 - The swapped-steps test: `.claude/reports/dev-answers-2026-11-30/README.md` ("What is the incident response process and who owns it?", trace 79b28d9b: steps 2 and 3 swapped, never names SRE as owner).
-- 0.7: the architecture record calls it provisional and uncalibrated (calibration needs the owner's evaluation set and pass marks). It is the value in AWS's example: the AWS contextual grounding page uses 0.7 for both thresholds, and calls 0.7 "a reasonable starting point" for Standard tier (we run Classic). Checked 2026-12-03.
+- Threshold: production uses 0.6 and the code default is 0.7. The architecture record calls the value provisional and uncalibrated (calibration needs the owner's evaluation set and pass marks). AWS's contextual grounding page uses 0.7 for both thresholds, and calls 0.7 "a reasonable starting point" for Standard tier (we run Standard). Checked 2026-12-03.
 - The animation plays on its own (no clicks), 1 step every 6 s, about 45 s in all, then holds the final state; it restarts when the slide is entered again.
 - Why not Bedrock's own citations (recorded):
   - Knowledge Bases `RetrieveAndGenerate` returns `citations` (each a span of the generated text plus `retrievedReferences`). It is not on our path: Knowledge Bases offer hybrid search only on Amazon RDS, OpenSearch Serverless and MongoDB stores, so on S3 Vectors we call `QueryVectors` ourselves and then Converse. The `RetrieveAndGenerate` rollback and its permission were deleted.
@@ -1740,7 +1744,7 @@ So the checks can't catch everything, and that's why we also need people to tell
 
 **Reference (not spoken):**
 - Who does what. Guardrail on the question and the answer: the Converse call in src/implementations/bedrock/converse-generation.ts (`answer`, `guardrailConfig`; the question is the only guard content, `userContent`). Citation check: `parseCitationMarkers` and `toDraft` in the same file (unknown marker: step `converse-unknown-marker`; no marker: `no-evidence`), then `AnswerPolicy.finalise` in src/modules/answering/answer-policy.ts refuses when no citation resolves. Grounding: `AnswerPolicy.finalise` calls src/implementations/bedrock/guardrails-grounding.ts (ApplyGuardrail with grounding_source = the cited chunks only, query, guard_content). Non-answer: src/implementations/bedrock/bedrock-non-answer-check.ts.
-- Texts: `GUARDRAIL_BLOCK_TEXT` and `REFUSAL_TEXT` in src/modules/answering/answer-policy.ts. Threshold: contracts/query-settings.ts (`groundingThreshold`, default 0.7); deployment/production.json (0.7); tier default `classic` (contracts/query-settings.ts `guardrailTier`).
+- Texts: `GUARDRAIL_BLOCK_TEXT` and `REFUSAL_TEXT` in src/modules/answering/answer-policy.ts. Threshold: contracts/query-settings.ts (`groundingThreshold`, default 0.7); deployment/production.json (0.6); tier default `classic` (contracts/query-settings.ts `guardrailTier`).
 - Retrieval without the Knowledge Base: src/implementations/s3vectors/hybrid-retrieval.ts (QueryVectors).
 - Component: components/anim/ValidationFlow.vue (plays on its own, useAutoStep). ADR-0008; D-49; D-155; D-180; D-272; .claude/reports/dev-answers-2026-11-30/ (trace 9c68d541).
 - Moved here from the removed slide "What one question costs" (R5-4): the calls per question. The budget figures stay on "Staleness and cost management"; the 1.17 USD development spend over 1 month (sample corpus, not a production figure) is not on a slide.

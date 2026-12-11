@@ -48,8 +48,9 @@ Use it after slide 86, or with the appendix (slide 87, then `g` and the slide nu
 
 4. **Why do I sometimes get "I couldn't find an answer to this in the docs"?**
    The draft cited no retrieved passage, cited a passage number that does not exist, failed the grounding
-   score of 0.7, or the non-answer check said it does not answer. A refusal is a normal response, not an error.
-   Evidence: slide 47; `src/modules/answering/answer-policy.ts:53-90`. Status: decided; the 0.7 threshold is uncalibrated.
+   score of 0.6, or the non-answer check said it does not answer. A refusal is a normal response, not an error.
+   A non-answer shows the model's own reply, not the fixed sentence.
+   Evidence: slide 47; `src/modules/answering/answer-policy.ts:53-90`. Status: decided; the 0.6 threshold is uncalibrated.
 
 5. **Can it answer from two documents at once?**
    Yes, when one retrieval pass returns passages from both. The recorded escalation answer cited 3 pages from
@@ -239,7 +240,7 @@ Use it after slide 86, or with the appendix (slide 87, then `g` and the slide nu
 
 1. **How is grounding checked?**
    A second Bedrock guardrail, contextual grounding, scores the answer against the cited passages and the
-   question; below 0.7 the user gets a refusal. If the service is unavailable, the request fails closed with 502.
+   question; below 0.6 the user gets a refusal. If the service is unavailable, the request fails closed with 502.
    Evidence: ADR-0008; `guardrails-grounding.ts:106-140`. Status: decided; threshold uncalibrated.
 
 2. **What happens with a mix of valid and invalid citation numbers?**
